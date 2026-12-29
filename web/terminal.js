@@ -36,6 +36,13 @@ function show(name,body) {
   if(!dialog.open) dialog.showModal();
 }
 
+function pickCard() {
+  show('cards',`<p>${current.mode==='stripe_test'?'Stripe · Test':t('local')} · ${cash(3000)}</p>
+    ${['approved','declined','insufficient'].map(profile=>
+      button('authorize',t(profile),'card',profile==='approved'?'primary':'',`data-id="${profile}"`)).join('')}
+    <p>${t('demo')}</p>`);
+}
+
 function welcome() {
   return `<main class="welcome"><div class="intro">
     <h1>${t('title')} <span>${t('accent')}</span></h1>
@@ -101,6 +108,10 @@ function ticket() {
 function content() {
   const phase=current?.session?.phase;
   if(receipt) return ticket();
+  if(current?.pending || current?.mode==='blocked') {
+    return `<main class="center"><section class="sheet"><h2>${t('pending')}</h2>
+      <p>${t('contact')}</p>${button('retry',t('retry'),'','primary')}</section></main>`;
+  }
   if(!current || current.busy || (!phase && !current.products.some(p=>p.stock))) {
     const title=!current?'error':current.busy?'busy':'unavailable';
     return `<main class="center"><section class="sheet"><h2>${t(title)}</h2>
@@ -157,6 +168,10 @@ function accept(result) {
   }
   dialog.close();
   render();
+  if(result.reason) {
+    const reason=result.reason==='expired'?'expired':result.reason;
+    show(reason,'<p>'+t('noCharge')+'</p>'+button('close',t('close'),'','primary'));
+  }
 }
 
 // A response from a previous poll must never replace a newer cart.
@@ -167,18 +182,18 @@ async function sync(quiet=false) {
   try {
     const result=await post({action:'open'});
     if(token!==sequence) return;
-    if(pendingPayment) {
+    if(pendingPayment && !result.pending) {
       const match=await post({action:'recover',requestId:pendingPayment});
       if(token!==sequence) return;
       result.receipt=match.receipt;
       pendingPayment=null;
     }
-    if(quiet && result.version===current?.version && !result.receipt) return;
+    if(quiet && result.version===current?.version && !!result.pending===!!current?.pending && !result.receipt) return;
     const ended=current?.session && !result.session && !result.receipt;
     if(ended) lang='es';
     accept(result);
     if(ended) toast(t('expired'));
-  } catch {
+  } catch(e) {
     if(token!==sequence) return;
     if(!quiet || [401,403].includes(e.status) || deadline && Date.now()>=deadline) {
       current=null;
@@ -220,7 +235,7 @@ async function command(action,data={}) {
     deadline=0;
     render();
     await sync();
-    if(!receipt) toast(t(error.status===409?'conflict':'error'));
+    if(!receipt && !current?.pending) toast(t(error.status===409?'conflict':'error'));
   } else if(data.id) {
     const target=root.querySelector(`[data-action="${action}"][data-id="${data.id}"]`);
     if(target && !target.disabled) target.focus({preventScroll:true});
@@ -252,7 +267,9 @@ document.addEventListener('click',async e=>{
     case 'done': finish(); break;
     case 'print': window.print(); break;
     case 'take': case 'return': await command(action,{id:+id}); break;
-    case 'start': case 'back': case 'review': case 'extend': case 'pay': await command(action); break;
+    case 'start': pickCard(); break;
+    case 'authorize': await command('start',{profile:id}); break;
+    case 'back': case 'review': case 'extend': case 'pay': await command(action); break;
   }
 });
 
@@ -279,7 +296,7 @@ setInterval(()=>{
   updateClock();
 },500);
 setInterval(()=>{
-  if(!document.hidden && (current?.session || current?.busy)) sync(true);
+  if(!document.hidden && (current?.pending || current?.session || current?.busy)) sync(true);
 },5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
 window.addEventListener('pageshow',e=>{ if(e.persisted) finish(); });

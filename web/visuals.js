@@ -15,6 +15,7 @@ const paths = {
   ticket:'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4z M14 6v2m0 3v2m0 3v2',
   bag:'M4 7h16l1 14H3z M9 10V6a3 3 0 0 1 6 0v4',
   euro:'M19 6a8 9 0 1 0 0 12M3 10h11m-11 4h10',
+  payments:'M2 5h20v14H2z M2 10h20M6 15h3',
   card:'M2 5h20v14H2z M2 10h20M6 15h3',
   calendar:'M4 5h16v16H4z M8 3v4m8-4v4M4 10h16',
   down:'M6 9l6 6 6-6', close:'M6 6l12 12M18 6L6 18', plus:'M5 12h14M12 5v14', minus:'M5 12h14',

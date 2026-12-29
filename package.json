@@ -1,12 +1,13 @@
 {
   "name": "easyco",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "engines": { "node": ">=22.13" },
   "scripts": {
     "dev": "node scripts/local.mjs",
     "start": "node scripts/local.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "check:stripe": "node scripts/stripe-check.mjs"
   }
 }

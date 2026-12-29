@@ -18,7 +18,7 @@ createServer(async(req,res)=>{
     const method=req.method;
     const init={method,headers};
     if (!['GET','HEAD'].includes(method)) Object.assign(init,{body:req,duplex:'half'});
-    const response=await worker.fetch(new Request('http://'+req.headers.host+req.url,init),{DB});
+    const response=await worker.fetch(new Request('http://'+req.headers.host+req.url,init),{DB,STRIPE_TEST_SECRET_KEY:process.env.STRIPE_TEST_SECRET_KEY});
     res.writeHead(response.status,Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch {

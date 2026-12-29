@@ -1,6 +1,35 @@
-# Easyco · 0.3
+# Easyco · 0.4
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Pagos de prueba
+
+Abre **Pagos de prueba** en el panel o pulsa **Acercar tarjeta** en el terminal. Elige un resultado de prueba. El servidor solo permite tres perfiles predefinidos y calcula el importe con su propio catálogo. No introduzcas números de tarjeta.
+
+| Prueba | Resultado esperado |
+| --- | --- |
+| Pago aprobado con agua y sándwich del catálogo inicial | Reserva de 30 €, captura de 9 €, liberación de 21 € y un recibo |
+| Cancelar la compra antes de confirmar | Liberación de 30 €, sin venta ni descuento de existencias |
+| Tarjeta rechazada o fondos insuficientes | Registro de rechazo sin cesta, reserva ni venta |
+
+El panel muestra hasta 100 movimientos por hotel. Una reserva y su cobro comparten la misma referencia. La columna de reserva inicial identifica el importe de origen en cada fila. No se debe sumar esa columna. Las ventas de ejemplo anteriores a esta versión no generan movimientos bancarios.
+
+### Configuración del servidor
+
+Sin `STRIPE_TEST_SECRET_KEY`, Easyco utiliza su simulador local. Con una clave secreta de pruebas de Stripe y acceso a la API, [el adaptador](server/payments.mjs) utiliza PaymentIntents en EUR con captura manual y tarjetas de prueba. Una credencial no compatible bloquea nuevas operaciones. El proveedor queda fijado al abrir la cesta. Un error de Stripe nunca convierte el cobro en una simulación local.
+
+Configura la variable exclusivamente como secreto del servidor en el entorno de despliegue. En desarrollo puedes usar un archivo local ignorado `.env` con esa variable y ejecutar `node --env-file=.env scripts/local.mjs`. No publiques la clave en GitHub ni la compartas por chat. Las operaciones de prueba necesitan permisos de lectura y escritura sobre PaymentIntents.
+
+La comprobación opcional `npm run check:stripe` requiere la variable en el entorno del proceso. También puedes ejecutar `node --env-file=.env scripts/stripe-check.mjs`. Crea operaciones en el entorno de pruebas de Stripe para verificar los dos rechazos, una cancelación y una captura parcial. No se ejecuta durante las pruebas normales ni durante el despliegue. Estas últimas usan respuestas de Stripe simuladas.
+
+### Operaciones pendientes
+
+El servidor reserva la versión de la cesta antes de contactar con Stripe. Si pierde la respuesta, conserva la operación bloqueada. En **Pagos de prueba**, el administrador puede pulsar **Comprobar operación**. Para una captura o cancelación, el servidor consulta primero el estado de la autorización. Si aún requiere la operación, la reenvía con la misma clave de idempotencia. Una autorización sin confirmar solo se puede reintentar durante 23 horas. Después se necesita revisión manual en el entorno de pruebas. Si la credencial falla, restablece el acceso a la misma cuenta antes de comprobar la operación.
+
+Es una integración de pruebas de tarjetas en línea. No controla un lector NFC, no tiene webhooks ni realiza cobros reales. La clave configurada es común al despliegue privado. Antes de un uso comercial deben separarse las cuentas de comercio y añadirse la conciliación automática y la gestión de dispositivos.
+
+Referencias de Stripe [tarjetas de prueba](https://docs.stripe.com/testing), [reserva y captura parcial](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method), [cancelación](https://docs.stripe.com/api/payment_intents/cancel) e [idempotencia](https://docs.stripe.com/api/idempotent_requests).
+
 
 ## Arranque local
 
@@ -27,7 +56,7 @@ La versión independiente [web/index.html](web/index.html) también se puede abr
 
 En el panel, selecciona el hotel y pulsa **Terminal** para abrir una pestaña independiente. También puedes visitar [el terminal local](http://127.0.0.1:8080/terminal) para el primer hotel de la cuenta. El terminal necesita el servidor. La copia independiente en archivo conserva el simulador de administración.
 
-Elige español, francés, inglés o neerlandés en el encabezado. El nombre de cada producto nuevo se muestra tal como lo registró el comercio. Pulsa **Acercar tarjeta**, usa los controles de simulación para tomar y devolver productos, revisa la cesta y confirma. El recibo puede imprimirse. **Finalizar** vuelve al inicio y descarta el recibo de la pantalla. También se oculta automáticamente a los 35 segundos.
+Elige español, francés, inglés o neerlandés en el encabezado. El nombre de cada producto nuevo se muestra tal como lo registró el comercio. Pulsa **Acercar tarjeta**, elige **Pago aprobado** y usa los controles de simulación para tomar y devolver productos, revisa la cesta y confirma. El recibo puede imprimirse. **Finalizar** vuelve al inicio y descarta el recibo de la pantalla. También se oculta automáticamente a los 35 segundos.
 
 Para ensayar una incidencia, elige **Solicitar revisión** y selecciona un motivo. La solicitud aparece en **Incidencias** del panel del hotel. El personal puede reabrir la cesta para corregirla o cancelar la sesión. La confirmación del pago de una cesta del terminal solo se acepta desde la sesión de compra. El terminal consulta los cambios cada cinco segundos durante la sesión activa. El panel puede tardar hasta su próxima actualización en mostrar la solicitud.
 
@@ -71,6 +100,7 @@ En el despliegue privado, la identidad procede de la sesión verificada por la p
 | GET /api/state?hotel=ID | Obtiene estado, últimas 20 operaciones y recibos de los últimos 62 días |
 | POST /api/command | Procesa un evento de compra o catálogo con hotel, version, requestId, action y data |
 | POST /api/terminal | Abre la vista de cliente, procesa acciones de la cesta y permite recuperar el último pago por su identificador |
+| POST /api/reconcile | Comprueba una operación pendiente como administrador del hotel |
 | POST /api/manage | Gestiona la empresa propia mediante rename, addHotel, grant y revoke |
 
 La versión del hotel, el identificador de operación y la autorización del usuario se comprueban antes de aplicar cambios. Una escritura en conflicto devuelve 409 y requiere consultar de nuevo el estado. Una actualización y su evento se guardan en la misma transacción. No se repite automáticamente una operación de pago tras perder la conexión.
@@ -84,4 +114,4 @@ npm run build
 
 Las pruebas usan bases temporales en memoria. Una de ellas fuerza un fallo al guardar un evento para comprobar la reversión de la transacción.
 
-Hay una sesión de compra simulada por hotel. El historial inicial de ejemplo se genera en el cliente y las ventas nuevas se almacenan en el servidor. El panel calcula los períodos según el calendario del dispositivo. El piloto aún requiere integrar un proveedor de pagos en su entorno de pruebas, autenticar dispositivos físicos y asociar las lecturas a sesiones independientes antes de probar una tienda real.
+Hay una sesión de compra simulada por hotel. El historial inicial de ejemplo se genera en el cliente y las ventas nuevas se almacenan en el servidor. El panel calcula los períodos según el calendario del dispositivo. El piloto aún requiere validar la conexión con una cuenta de pruebas, autenticar dispositivos físicos y asociar las lecturas a sesiones independientes antes de probar una tienda real.

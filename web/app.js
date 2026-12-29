@@ -6,7 +6,7 @@ const time = date => fmt(date,{hour:'2-digit',minute:'2-digit'});
 const ref = id => '#EC-'+String(id).padStart(4,'0');
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let hotels = ['Hotel Central · Bruselas','Hotel Norte · Amberes'];
-const pages = {home:'Resumen',sales:'Ventas',stock:'Inventario',issues:'Incidencias',demo:'Simulador',company:'Mi empresa'};
+const pages = {home:'Resumen',sales:'Ventas',stock:'Inventario',issues:'Incidencias',demo:'Simulador',company:'Mi empresa',payments:'Pagos de prueba'};
 const periods = {1:'Hoy',7:'Últimos 7 días',30:'Últimos 30 días'};
 const modal = $('dialog');
 let locationId = 0, page='home', days=7, limit=20, filter='', query='', timer;
@@ -71,11 +71,11 @@ const empty = text => `<p class="empty">${text}</p>`;
 function render() {
   const num = countOpen();
   const heading = page==='home' ? 'Resumen general' : pages[page];
-  const content = {home:overview,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,company:companyView};
+  const content = {home:overview,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,company:companyView,payments:paymentsView};
   const nav = (id) => button('go',pages[id]+(id==='issues'&&num?`<b class="count">${num}</b>`:''),id,page===id?'active':'',id);
   $('#shell').innerHTML = `
     <aside><div class="brand"><img src="logo.svg" alt="" width="34">easyco</div>
-      <nav><small>Gestión</small>${['home','sales','stock','issues'].map(nav).join('')}
+      <nav><small>Gestión</small>${['home','sales','stock','issues',...(hosted?['payments']:[])].map(nav).join('')}
         <small>Herramientas</small>${hosted?`<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Terminal</a>`:''}${nav('demo')}${hosted?nav('company'):''}
       </nav>
       <div class="bottom">${button('help','Guía rápida','help','plain')}
@@ -183,6 +183,7 @@ function issuesView() {
 }
 
 function simulator() {
+  if(store.pending) return '<article><h2>Operación pendiente</h2><p>Comprueba el estado antes de continuar.</p>'+button('go','Pagos de prueba','card','primary','payments')+'</article>';
   if (!store.products.length) return '<article>'+empty('El catálogo de este establecimiento está vacío.')+button('go','Ir al inventario','stock','primary','stock')+'</article>';
   const s=store.session;
   const items=s?Easyco.lines(store):[];
@@ -242,7 +243,7 @@ function receipt(sale) {
   show('Recibo '+ref(sale.id),`<p>${esc(store.name)}<br>${fmt(sale.at,{dateStyle:'medium',timeStyle:'short'})}</p>
     ${order(sale.items)}<div class="spread total">Pagado <strong>${money(sale.amount)}</strong></div>
     <p>Preautorización · 30,00 €<br>Importe liberado · ${money(Easyco.hold-sale.amount)}</p>
-    <p>Pago simulado · Sin validez fiscal</p>${button('print','Imprimir recibo','print')}`);
+    <p>${sale.payment?gatewayNames[sale.payment.mode]:'Pago simulado'} · Sin validez fiscal</p>${button('print','Imprimir recibo','print')}`);
 }
 
 function go(id) {
@@ -281,7 +282,15 @@ document.addEventListener('click',async e=>{
     case 'report': show('Solicitar revisión',`<form id="report"><label>¿Qué error has detectado?<textarea name="note" required maxlength="240" rows="4"></textarea></label><button class="primary">Enviar y pausar el cobro</button></form>`); break;
     case 'resolve': if(await commit('resolve',{id:+id})) go('demo'); break;
     case 'pay': if(await commit('pay')) receipt(store.sales.at(-1)); break;
-    case 'start': case 'review': case 'back': case 'take': case 'return':
+    case 'reconcile': await reconcilePayment(id); break;
+    case 'authorize':
+      if(await commit('start',{profile:id})) go('demo');
+      break;
+    case 'start':
+      if(hosted) cardPicker();
+      else await commit('start');
+      break;
+    case 'review': case 'back': case 'take': case 'return':
       if(await commit(action,{id:+id})) {
         if(['review','back'].includes(action)) window.scrollTo(0,0);
         if(['take','return'].includes(action)) {

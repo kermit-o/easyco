@@ -6,7 +6,8 @@ for (const file of ['index.html','terminal.html','terminal.js','terminal.css','b
   const mime = {html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml'};
   assets['/'+file] = [mime[file.split('.').at(-1)],read('web/'+file)];
 }
-const source = read('server/api.mjs').replace("import Easyco from '../web/store.js';",'');
+const gateway = read('server/payments.mjs').replace('export default Payments;','');
+const source = gateway+'\n'+read('server/api.mjs').replace("import Payments from './payments.mjs';",'').replace("import Easyco from '../web/store.js';",'');
 const model = read('web/store.js').split("if (typeof module")[0];
 mkdirSync('dist/server',{recursive:true});
 mkdirSync('dist/.openai',{recursive:true});

@@ -1,6 +1,14 @@
 // Column order matches the language switcher. Merchant-entered product names stay intact.
 const languages = {es:'Español',fr:'Français',en:'English',nl:'Nederlands'};
 const words = {
+  cards:['Tarjetas de prueba','Cartes de test','Test cards','Testkaarten'],
+  local:['Simulador local','Simulation locale','Local simulator','Lokale simulatie'],
+  approved:['Pago aprobado','Paiement accepté','Approved payment','Betaling goedgekeurd'],
+  declined:['Tarjeta rechazada','Carte refusée','Card declined','Kaart geweigerd'],
+  insufficient:['Fondos insuficientes','Solde insuffisant','Insufficient funds','Onvoldoende saldo'],
+  noCharge:['No se ha realizado ningún cargo.','Aucun débit effectué.','No charge was made.','Er is niets afgeschreven.'],
+  pending:['Operación pendiente','Opération en attente','Transaction pending','Transactie in behandeling'],
+  contact:['Consulta con recepción antes de continuar.','Contactez la réception avant de continuer.','Check with reception before continuing.','Neem contact op met de receptie voordat je verdergaat.'],
   title:['Elige y llévate','Faites vos achats','Grab your favourites','Pak wat je wilt'],
   accent:['lo que quieras.','à votre rythme.','and go.','En klaar.'],
   subtitle:['Acerca tu tarjeta, elige tus productos y revisa la cesta antes de pagar.','Présentez votre carte, choisissez vos produits et vérifiez votre panier avant de payer.','Tap your card, pick your items and review your basket before paying.','Houd je kaart bij de lezer, kies je producten en controleer je mandje voor je betaalt.'],

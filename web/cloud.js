@@ -1,6 +1,6 @@
 // The file download uses the standalone simulator. HTTP always requires the API.
 const hosted = location.protocol !== 'file:';
-let directory, version, activity=[], waiting=false, generation=0;
+let directory, version, records=[], gateway='local', activity=[], waiting=false, generation=0;
 const selected = () => directory.hotels[locationId];
 const manager = () => !hosted || selected().owner===directory.me.id;
 
@@ -33,6 +33,8 @@ function setSnapshot(hotel, result) {
   store = Object.assign(initial,result.state);
   version=result.version;
   activity=result.activity;
+  records=result.payments;
+  gateway=result.mode;
 }
 
 async function openHotel(id, nextPage=page, list=null) {
@@ -88,12 +90,17 @@ async function sendCommand(action,data) {
     activity=[result.event,...activity].slice(0,20);
     Object.assign(store,result.state);
     if(result.receipt) store.sales.push(result.receipt);
+    if(result.payment) records=[result.payment,...records].slice(0,100);
     modal.close();
     render();
+    if(result.payment?.reason) {
+      notify(cardProfiles[result.payment.reason]||'La reserva se canceló sin cobro.');
+      return false;
+    }
     return true;
   } catch(e) { error=e; }
   finally {lock(false);}
-  if(error.status===409 || error.status===403 || !error.status) await openHotel(selected().id);
+  if(error.status===409 || error.status===403 || error.status>=500 || !error.status) await openHotel(selected().id);
   alertUser(error);
   return false;
 }
@@ -111,7 +118,7 @@ async function manageCompany(action,fields) {
 }
 
 const labels = {
-  extend:'Sesión ampliada',start:'Preautorización simulada',take:'Producto retirado',return:'Producto devuelto',
+  declined:'Tarjeta rechazada',extend:'Sesión ampliada',start:'Preautorización simulada',take:'Producto retirado',return:'Producto devuelto',
   review:'Revisión de la cesta',back:'Cesta reabierta',pay:'Pago simulado confirmado',
   issue:'Incidencia abierta',resolve:'Incidencia revisada',cancel:'Sesión cancelada',save:'Catálogo actualizado'
 };
@@ -154,4 +161,53 @@ function companyForm(action,id) {
     <input required name="${action==='grant'?'code':'name'}" maxlength="${action==='grant'?36:60}" value="${esc(value)}"></label>
     ${action==='grant'?'<p>Usa el código que figura en Mi empresa de la otra cuenta. Se concederá acceso a todos tus establecimientos.</p>':''}
     <button class="primary">${action==='grant'?'Conceder acceso':'Guardar'}</button></form>`);
+}
+
+const gatewayNames={local:'Simulador local',stripe_test:'Stripe · Pruebas',blocked:'Configuración no válida'};
+const outcomeNames={authorized:'Preautorización',declined:'Rechazo',captured:'Cobro',canceled:'Cancelación'};
+const cardProfiles={approved:'Pago aprobado',declined:'Tarjeta rechazada',insufficient:'Fondos insuficientes'};
+function cardPicker() {
+  show('Tarjetas de prueba',`<p>${gatewayNames[gateway]} · 30,00 €</p>
+    <div class="profiles">${Object.entries(cardProfiles).map(([id,name])=>
+      button('authorize',name,'card',id==='approved'?'primary':'',id)).join('')}</div>
+    <p>No se utilizan tarjetas ni fondos reales.</p>`);
+}
+function paymentsView() {
+  const sums=records.reduce((a,p)=>({captured:a.captured+p.captured,released:a.released+p.released,
+    declined:a.declined+Number(p.outcome==='declined')}),{captured:0,released:0,declined:0});
+  const pending=store.pending;
+  const status=pending?'Pendiente de comprobación':store.session?'Reserva activa de 30,00 €':'Sin reserva activa';
+  const info=gateway==='local'?'Las operaciones se procesan en Easyco sin contactar con un banco.':
+    gateway==='stripe_test'?'Conexión de prueba con Stripe. Se utilizan tarjetas ficticias.':
+    'Solo se admiten credenciales de prueba. No se puede iniciar una compra.';
+  return `<article class="payment-top">
+    <div class="spread"><h2>${gatewayNames[gateway]}</h2><span class="badge ${pending?'warn':''}">${status}</span></div>
+    <p>${pending?'La respuesta de la pasarela no está confirmada. La cesta queda bloqueada. El administrador puede comprobar la misma operación.':info}</p>
+    ${pending?(manager()?button('reconcile','Comprobar operación','card','primary',pending.id):''):
+      store.session?button('go','Ver sesión','demo','','demo'):
+      gateway!=='blocked'?button('start','Probar una tarjeta','card','primary'):''}
+    </article>
+    <article class="table">
+    <div class="spread"><h2>Últimos movimientos</h2>${button('refresh','Actualizar','','link')}</div>
+    ${records.length?`<div class="payment-summary">
+      <span>Cobrado <b>${money(sums.captured)}</b></span>
+      <span>Liberado <b>${money(sums.released)}</b></span>
+      <span>Rechazos <b>${sums.declined}</b></span>
+      <small>Totales de los últimos ${records.length} movimientos</small></div>
+    ${table(['Fecha','Operación','Referencia','Reserva inicial','Cobrado','Liberado','Recibo'],records.map(p=>`<tr>
+      <td>${short(p.at)} · ${time(p.at)}</td><td><span class="badge ${p.reason?'warn':''}">${outcomeNames[p.outcome]}</span>
+      ${p.reason?'<small>'+esc(cardProfiles[p.reason]||'Reserva caducada')+'</small>':''}</td>
+      <td><span title="${esc(p.reference)}">…${esc(p.reference.slice(-9))}</span><small>${gatewayNames[p.mode]}</small></td>
+      <td>${money(p.held)}</td><td>${money(p.captured)}</td><td>${money(p.released)}</td>
+      <td>${p.sale?(store.sales.some(s=>s.id===p.sale)?button('receipt',ref(p.sale),'','link',p.sale):ref(p.sale)):'—'}</td></tr>`))}`:
+      empty('Prueba una tarjeta para ver aquí la reserva, el cobro o el rechazo.')}</article>`;
+}
+async function reconcilePayment(id) {
+  if(waiting) return;
+  lock(true);
+  try { await request('reconcile',{hotel:selected().id,id}); }
+  catch(e) {alertUser(e);return;}
+  finally {lock(false);}
+  await openHotel(selected().id,'payments');
+  notify('Operación comprobada. Consulta los últimos movimientos.');
 }
