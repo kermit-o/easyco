@@ -124,3 +124,99 @@ test('A failure writing the event rolls back the state change',async t=>{
   assert.equal(r.state.session,null);
   assert.deepEqual(r.activity,[]);
 });
+
+function terminal(client,hotel,key=crypto.randomUUID()) {
+  return (action='open',version=0,data={},requestId=crypto.randomUUID()) =>
+    client.send('terminal',{hotel,key,action,version,data,requestId});
+}
+
+test('Terminal provisions the first demo for a new identity and returns no admin data',async t=>{
+  const {op}=await setup(t);
+  const view=await terminal(op)();
+  assert.equal(view.status,200);
+  assert.equal(view.products[0].price,250);
+  assert.equal(view.hotel,(await op.open()).hotels[0].id);
+  for(const field of ['issues','activity','owner','sales','members','me']) assert.ok(!(field in view));
+  const device=terminal(op,view.hotel);
+  assert.equal((await device('save')).status,403);
+  assert.equal((await device('resolve')).status,403);
+});
+
+test('A different terminal cannot read or manipulate an occupied basket',async t=>{
+  const {admin,id,op}=await setup(t);
+  const left=terminal(admin,id),right=terminal(admin,id);
+  await left('start');
+  await left('take',1,{id:1});
+  const other=await right();
+  assert.equal(other.busy,true);
+  assert.equal(other.session,undefined);
+  assert.equal((await right('cancel',2)).status,409);
+  assert.deepEqual((await left()).session.cart,{1:1});
+  assert.equal((await terminal(op,id)()).status,403);
+  const staff=(await admin.read(id)).state.session;
+  assert.equal(staff.terminal,true);
+  assert.equal(staff.actor,undefined);
+  assert.equal((await admin.act(id,'take',2,{id:3})).status,409);
+});
+
+test('Cashier can reopen a dispute but cannot capture a guest payment',async t=>{
+  const {admin,id}=await setup(t);
+  const device=terminal(admin,id);
+  await device('start');
+  await device('take',1,{id:2});
+  await device('review',2);
+  assert.equal((await admin.act(id,'pay',3)).status,409);
+  const paused=await device('issue',3,{note:'Cantidad incorrecta'});
+  assert.equal(paused.session.phase,'paused');
+  assert.equal((await device('pay',4)).status,422);
+  assert.equal((await admin.act(id,'resolve',4,{id:1})).status,200);
+  assert.equal((await device()).session.phase,'shopping');
+  await device('return',5,{id:2});
+  await device('take',6,{id:1});
+  await device('review',7);
+  const paid=await device('pay',8);
+  assert.equal(paid.receipt.amount,250);
+  assert.equal(paid.session,null);
+  assert.equal((await admin.read(id)).sales[0].id,paid.receipt.id);
+});
+
+test('Lost response recovery is tab-specific and never repeats a sale',async t=>{
+  const {admin,id}=await setup(t);
+  const device=terminal(admin,id),requestId=crypto.randomUUID();
+  await device('start');
+  await device('take',1,{id:3});
+  await device('review',2);
+  await device('pay',3,{},requestId);
+  assert.equal((await device('recover',0,{},requestId)).receipt.amount,390);
+  assert.equal((await terminal(admin,id)('recover',0,{},requestId)).receipt,null);
+  assert.equal((await device('pay',3,{},requestId)).status,409);
+  assert.equal((await admin.read(id)).sales.length,1);
+  assert.equal((await device()).receipt,null);
+});
+
+test('Expired sessions are released without a sale and cannot be revived by payment',async t=>{
+  const {admin,id}=await setup(t);
+  const device=terminal(admin,id);
+  await device('start');
+  await device('take',1,{id:1});
+  const review=await device('review',2);
+  t.mock.method(Date,'now',()=>review.session.until+1);
+  assert.equal((await device('pay',3)).status,409);
+  const idle=await terminal(admin,id)();
+  assert.equal(idle.session,null);
+  assert.equal(idle.products[0].stock,22);
+  assert.deepEqual((await admin.read(id)).sales,[]);
+  assert.equal((await device('start',4)).status,200);
+});
+
+test('Extending an active session keeps the basket and restores the time limit',async t=>{
+  const {admin,id}=await setup(t);
+  const device=terminal(admin,id);
+  await device('start');
+  const first=await device('take',1,{id:1});
+  t.mock.method(Date,'now',()=>first.session.until-20000);
+  const next=await device('extend',2);
+  assert.equal(next.session.until,Date.now()+180000);
+  assert.deepEqual(next.session.cart,first.session.cart);
+  assert.equal((await device('cancel',3)).session,null);
+});

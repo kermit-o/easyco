@@ -99,7 +99,7 @@ async function manage(db, me, body) {
 }
 
 async function hotel(db, me, id) {
-  const row = await db.sql(`SELECT h.owner,h.state,h.version FROM hotels h
+  const row = await db.sql(`SELECT h.name,h.owner,h.state,h.version FROM hotels h
     WHERE h.id=? AND ${access}`,id,me.id,me.id).first();
   requireThat(row, 'Establecimiento no disponible.',403);
   return row;
@@ -115,11 +115,64 @@ async function snapshot(db, me, id, knownVersion) {
     db.sql(`SELECT action,occurred_at AS at,version FROM events
             WHERE hotel=? AND version<=? ORDER BY version DESC LIMIT 20`,id,row.version)
   ]);
-  return json({version:row.version,state:JSON.parse(row.state),
+  return json({version:row.version,state:staffState(JSON.parse(row.state)),
     sales:sales.results.map(r=>JSON.parse(r.receipt)),activity:activity.results});
 }
 
-async function command(db, me, body) {
+// A terminal key belongs to one browser tab. Never expose it in the staff snapshot.
+function staffState(state) {
+  if (state.session?.terminal) {
+    state.session.terminal = true;
+    delete state.session.actor;
+    delete state.session.until;
+  }
+  return state;
+}
+
+function terminalView(row, id, state, me, key, receipt=null) {
+  const {session,products} = state;
+  const response = {hotel:id,name:row.name,version:row.version,now:Date.now(),receipt};
+  if (session && (session.terminal!==key || session.actor!==me.id)) {
+    return json({...response,busy:true});
+  }
+  return json({...response,
+    products:products.map(({id,name,size,price,art,stock,category})=>({id,name,size,price,art,stock,category})),
+    session:session ? {cart:session.cart,phase:session.phase,until:session.until} : null
+  });
+}
+
+const terminalActions = new Set(['start','take','return','review','back','issue','pay','cancel','extend']);
+
+async function terminal(db,me,body) {
+  const key = textField(body.key,36);
+  requireThat(/^[a-f0-9-]{36}$/.test(key),'Terminal no válido.');
+  // Read back a recent, uncertain payment by its unguessable request ID. Never resubmit it.
+  if (body.action==='recover') {
+    const id=textField(body.hotel,36);
+    await hotel(db,me,id);
+    const event=await db.sql(`SELECT receipt FROM events WHERE hotel=? AND request_id=?
+        AND actor=? AND action='pay' AND occurred_at>=?`,
+      id,key+'.'+textField(body.requestId,64),me.id,Date.now()-60000).first();
+    return json({receipt:event ? JSON.parse(event.receipt) : null});
+  }
+  if (body.action!=='open') {
+    requireThat(terminalActions.has(body.action),'Operación no disponible en el terminal.',403);
+    return command(db,me,body,key);
+  }
+  const id = body.hotel == null
+    ? (await directory(db,me)).hotels[0].id : textField(body.hotel,36);
+  const row = await hotel(db,me,id);
+  const state = JSON.parse(row.state);
+  // Reclaim abandoned baskets on the next visit, with the same atomic version check.
+  if (state.session?.terminal && state.session.until<=Date.now()) {
+    await command(db,me,{action:'cancel',hotel:id,version:row.version,requestId:crypto.randomUUID()});
+    const updated = await hotel(db,me,id);
+    return terminalView(updated,id,JSON.parse(updated.state),me,key);
+  }
+  return terminalView(row,id,state,me,key);
+}
+
+async function command(db, me, body, key=null) {
   const {action,version,requestId,data={}} = body;
   const id = textField(body.hotel,36);
   requireThat(typeof requestId==='string' && /^[a-zA-Z0-9-]{8,64}$/.test(requestId)
@@ -131,10 +184,26 @@ async function command(db, me, body) {
   requireThat(row.version===version, conflict,409);
   const state = JSON.parse(row.state);
   const now = Date.now();
+  if (key && state.session) {
+    requireThat(state.session.terminal===key && state.session.actor===me.id, 'Terminal ocupado.',409);
+    requireThat(action==='cancel' || state.session.until>now,'Sesión caducada.',409);
+  }
+  if (!key && state.session?.terminal) {
+    requireThat(action==='cancel' || state.session.until>now,'Sesión caducada. Cancela la sesión.',409);
+    requireThat(['cancel','resolve'].includes(action),'Finaliza la compra en el terminal.',409);
+  }
   const sales = [];
   state.sales = sales;
   try {
-    Easyco.apply(state,action,data,now);
+    if (key && action==='extend') {
+      if (!state.session) throw new Error('No hay sesión.');
+    } else {
+      Easyco.apply(state,action,data,now);
+    }
+    if (key && action==='start') Object.assign(state.session,{terminal:key,actor:me.id});
+    if (state.session?.terminal) {
+      state.session.until = now + (state.session.phase==='paused' ? 600000 : 180000);
+    }
   } catch (e) {
     throw new Problem(422, e instanceof TypeError ? 'Datos no válidos.' : e.message);
   }
@@ -145,17 +214,19 @@ async function command(db, me, body) {
   const encoded = JSON.stringify(state);
   requireThat(new TextEncoder().encode(encoded).length<1500000,'Se alcanzó el límite del piloto.',413);
   // D1 batch is atomic. Only the writer that won the version check can append its event.
+  const eventId = key ? key+'.'+requestId : requestId;
   const [updated] = await db.batch([
     db.sql(`UPDATE hotels AS h SET state=?,version=version+1,nonce=?
       WHERE id=? AND version=? AND ${access}
       AND NOT EXISTS (SELECT 1 FROM events WHERE hotel=? AND request_id=?)`,
-      encoded,nonce,id,version,me.id,me.id,id,requestId),
+      encoded,nonce,id,version,me.id,me.id,id,eventId),
     db.sql(`INSERT INTO events(hotel,version,request_id,actor,action,occurred_at,receipt)
       SELECT id,version,?,?,?,?,? FROM hotels WHERE id=? AND nonce=?`,
-      requestId,me.id,action,now,receipt ? JSON.stringify(receipt) : null,id,nonce)
+      eventId,me.id,action,now,receipt ? JSON.stringify(receipt) : null,id,nonce)
   ]);
   requireThat(updated.meta.changes===1, conflict,409);
-  return json({version:version+1,state,receipt,event:{action,at:now,version:version+1}});
+  if (key) return terminalView({...row,version:version+1},id,state,me,key,receipt);
+  return json({version:version+1,state:staffState(state),receipt,event:{action,at:now,version:version+1}});
 }
 
 export async function api(request, env) {
@@ -180,8 +251,9 @@ export async function api(request, env) {
     let body;
     try { body = JSON.parse(raw); } catch { throw new Problem(400,'JSON no válido.'); }
     requireThat(body && typeof body==='object','Datos no válidos.');
-    const me = await account(db,principal,url.pathname==='/api/open');
+    const me = await account(db,principal,url.pathname==='/api/open' || (url.pathname==='/api/terminal' && body.action==='open'));
     switch (url.pathname) {
+      case '/api/terminal': return await terminal(db,me,body);
       case '/api/open': return json(await directory(db,me));
       case '/api/manage': return json(await manage(db,me,body));
       case '/api/command': return await command(db,me,body);

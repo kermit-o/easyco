@@ -111,7 +111,7 @@ async function manageCompany(action,fields) {
 }
 
 const labels = {
-  start:'Preautorización simulada',take:'Producto retirado',return:'Producto devuelto',
+  extend:'Sesión ampliada',start:'Preautorización simulada',take:'Producto retirado',return:'Producto devuelto',
   review:'Revisión de la cesta',back:'Cesta reabierta',pay:'Pago simulado confirmado',
   issue:'Incidencia abierta',resolve:'Incidencia revisada',cancel:'Sesión cancelada',save:'Catálogo actualizado'
 };

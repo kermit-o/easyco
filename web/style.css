@@ -201,3 +201,5 @@ header .select{min-width:0;max-width:55%}
 @keyframes loading{0%{width:0}100%{width:100%}}
 @media(max-width:840px){.company{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.company .code{font-size:.75rem}.company .spread{flex-wrap:wrap}}
+.terminal-link{display:flex;align-items:center;gap:13px;font-size:.9375rem;font-weight:600;padding:13px 15px;margin-bottom:5px;border-radius:10px;text-decoration:none;background:#efefff;color:var(--blue)}
+.terminal-link:hover{background:#e2e1ff}

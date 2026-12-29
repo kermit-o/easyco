@@ -1,4 +1,10 @@
 const paths = {
+  terminal:'M6 2h12v17H6z M9 22h6 M9 15h6',
+  globe:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18 M12 3q-8 9 0 18 8-9 0-18',
+  expand:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  tap:'M3 9q2 3 0 6M7 7q3 5 0 10M11 5q4 7 0 14M15 3q6 9 0 18',
+  clock:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2',
+  pin:'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13M12 6a3 3 0 1 0 .01 6 3 3 0 0 0-.01-6',
   company:'M3 21h18M5 21V3h10v18M15 9h5v12M8 7h1m2 0h1M8 11h1m2 0h1M9 21v-5h2v5',
   home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   sales:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-2-1-2 1-3-1-3 1-2-1-2 1z M9 9h6M9 13h6',

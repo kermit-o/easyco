@@ -76,7 +76,7 @@ function render() {
   $('#shell').innerHTML = `
     <aside><div class="brand"><img src="logo.svg" alt="" width="34">easyco</div>
       <nav><small>Gestión</small>${['home','sales','stock','issues'].map(nav).join('')}
-        <small>Herramientas</small>${nav('demo')}${hosted?nav('company'):''}
+        <small>Herramientas</small>${hosted?`<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Terminal</a>`:''}${nav('demo')}${hosted?nav('company'):''}
       </nav>
       <div class="bottom">${button('help','Guía rápida','help','plain')}
         <div class="profile"><b>${manager()?'AD':'OP'}</b><div>${manager()?'Administrador':'Operador'}<span>${hosted?esc(selected().company):'Cuenta demo'}</span></div></div>
@@ -86,7 +86,7 @@ function render() {
     <div class="workspace"><header>${button('menu','<span class="sr">Menú</span>','menu','plain mobile')}
       ${select('hotel',hotels,locationId,'shop','Establecimiento')}
       <div class="header-right"><span class="mode">${hosted?'Demo conectada':memoryOnly?'Sin guardar':'Demo local'}</span>
-      ${page==='demo'?button('go','Ver panel','home','','home'):button('go',store.session?'Continuar compra':'Simular compra','demo','primary','demo')}</div>
+      ${page==='demo'?button('go','Ver panel','home','','home'):button('go',store.session?.terminal?'Ver sesión':store.session?'Continuar compra':'Simular compra','demo','primary','demo')}</div>
     </header>
     <main><div class="title"><h1>${heading}</h1>
       ${['home','sales'].includes(page)?dateSelect():page==='stock'&&manager()?button('new','Añadir producto','plus','primary'):''}
@@ -187,6 +187,11 @@ function simulator() {
   const s=store.session;
   const items=s?Easyco.lines(store):[];
   const amount=Easyco.total(items);
+  if(s?.terminal) return `<article class="issue"><h2>Compra en el terminal</h2>
+    <p>La cesta se actualiza desde la pantalla del cliente. Solo el cliente puede confirmar el pago.</p>
+    ${order(items)}<div class="spread total">Total <strong>${money(amount)}</strong></div>
+    ${s.phase==='paused'?button('go','Revisar incidencia','issues','primary','issues'):''}
+    ${button('cancel','Cancelar sesión','','plain')}</article>`;
   const review=s?.phase==='review', paused=s?.phase==='paused';
   const products=store.products.map(p=>{
     const qty=s?.cart[p.id]||0;

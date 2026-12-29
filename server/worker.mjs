@@ -3,7 +3,7 @@ export default {
   async fetch(request,env) {
     const path = new URL(request.url).pathname;
     if (path.startsWith('/api/')) return api(request,env);
-    const file = assets[path==='/' ? '/index.html' : path];
+    const file = assets[path==='/' ? '/index.html' : /^\/terminal\/?$/.test(path) ? '/terminal.html' : path];
     if (!file || !['GET','HEAD'].includes(request.method)) return new Response('Not found',{status:404});
     return new Response(request.method==='HEAD' ? null : file[1],{headers:{
       'content-type':file[0]+'; charset=utf-8',
