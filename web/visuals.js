@@ -1,4 +1,5 @@
 const paths = {
+  company:'M3 21h18M5 21V3h10v18M15 9h5v12M8 7h1m2 0h1M8 11h1m2 0h1M9 21v-5h2v5',
   home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   sales:'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-2-1-2 1-3-1-3 1-2-1-2 1z M9 9h6M9 13h6',
   stock:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5',

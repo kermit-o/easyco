@@ -21,10 +21,15 @@ const Easyco = (() => {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
   }
 
-  function seed(name, seedNumber, now = new Date()) {
-    const products = catalog.map(([name, category, size, price, stock, art], i) =>
+  function initialProducts(seedNumber) {
+    return catalog.map(([name, category, size, price, stock, art], i) =>
       ({id: i + 1, name, category, size, price, stock: stock + seedNumber - 1, art}));
+  }
+
+  function seed(name, seedNumber, now = new Date()) {
+    const products = initialProducts(seedNumber || 1);
     const store = {name, products, sales: [], issues: [], session: null};
+    if (!seedNumber) return store;
     let n = seedNumber;
     const random = () => (n = (n * 16807) % 2147483647) / 2147483647;
     const recent = [30, 44, 36, 57, 48, 65, 53];
@@ -83,7 +88,7 @@ const Easyco = (() => {
         break;
       case 'issue':
         assert(s?.phase === 'review', 'Revisa la cesta primero.');
-        assert(data.note?.trim() && data.note.length <= 240, 'Describe el problema.');
+        assert(typeof data.note === 'string' && data.note.trim() && data.note.length <= 240, 'Describe el problema.');
         store.issues.push({id:store.issues.length+1, at:now, items:lines(store), note:data.note.trim(), open:true});
         s.phase = 'paused';
         break;
@@ -115,7 +120,7 @@ const Easyco = (() => {
         assert(!s, 'Finaliza la sesión antes de cambiar el catálogo.');
         assert(!data.id || p, 'Producto desconocido.');
         const {name, category, price, stock, size} = data;
-        assert(name?.trim() && name.length <= 50 && size?.trim() && size.length <= 20, 'Comprueba el nombre y el formato.');
+        assert(typeof name === 'string' && name.trim() && name.length <= 50 && typeof size === 'string' && size.trim() && size.length <= 20, 'Comprueba el nombre y el formato.');
         assert(Number.isInteger(price) && price>0 && price<=hold, 'Precio permitido de 0,01 € a 30 €.');
         assert(Number.isInteger(stock) && stock>=0 && stock<=9999, 'Stock inválido.');
         assert(['Bebidas','Snacks','Comida','Otros'].includes(category), 'Categoría inválida.');
@@ -137,9 +142,10 @@ const Easyco = (() => {
     const periods = [series(),series()];
     const ranking = new Map();
     const sales = [];
+    const end = day(now,1);
     const key = d => Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
     for (const sale of store.sales) {
-      if (sale.at < previous || sale.at >= day(now,1)) continue;
+      if (sale.at < previous || sale.at >= end) continue;
       const i = sale.at < start ? 1 : 0;
       const date = new Date(sale.at);
       const bucket = periods[i][hours ? date.getHours() : key(date)-key(i ? previous : start)];
@@ -154,6 +160,6 @@ const Easyco = (() => {
     return {periods, start, sales:sales.reverse(), ranking:[...ranking].sort((a,b)=>b[1]-a[1])};
   }
 
-  return {hold, seed, day, lines, total, apply, report};
+  return {hold, initialProducts, seed, day, lines, total, apply, report};
 })();
 if (typeof module !== 'undefined') module.exports = Easyco;

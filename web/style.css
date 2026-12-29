@@ -184,3 +184,20 @@ form input,form select,textarea{display:block;width:100%;margin-top:5px;font-wei
   #shell,#notice,dialog button{display:none}
   dialog[open]{position:static;border:0;box-shadow:none;width:100%;max-height:none;overflow:visible}
 }
+.welcome{margin:18vh auto;padding:32px;max-width:420px}
+.welcome img{margin-bottom:12px}
+.company{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);overflow-wrap:anywhere}
+.company .section{margin:28px 0 15px}
+.company .entry{padding:14px 0;border-top:1px solid var(--border)}
+.company .entry button,.company .spread button,.company .journal small{flex-shrink:0}
+.company .code{width:100%;font-family:monospace;background:#f7f8fc;user-select:all;color:#353458;padding:10px}
+.company .note{font-size:.875rem}
+.journal{grid-column:1/-1}
+.profile span{max-width:122px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+header .select{min-width:0;max-width:55%}
+.header-right{flex-shrink:0}
+.waiting{cursor:progress}
+.waiting:before{content:"";position:fixed;inset:0 auto auto 0;height:3px;background:var(--blue);z-index:10;animation:loading 1s ease-in-out infinite}
+@keyframes loading{0%{width:0}100%{width:100%}}
+@media(max-width:840px){.company{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.company .code{font-size:.75rem}.company .spread{flex-wrap:wrap}}

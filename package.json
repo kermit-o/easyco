@@ -1,0 +1,12 @@
+{
+  "name": "easyco",
+  "version": "0.2.0",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "dev": "node scripts/local.mjs",
+    "start": "node scripts/local.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test"
+  }
+}

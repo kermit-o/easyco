@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {seed, apply, lines, total, report, hold} = require('../dist/store');
+const {seed, apply, lines, total, report, hold} = require('../web/store');
 const now = new Date(2026, 11, 29, 19, 30);
 
 function fixture() {
