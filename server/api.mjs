@@ -143,9 +143,12 @@ function terminalView(row, id, state, me, key, receipt=null,reason=null) {
   if (session && (session.terminal!==key || session.actor!==me.id)) {
     return json({...response,busy:true});
   }
+  const sensor=session?.sensor;
+  const automatic=sensor ? {blocked:!!sensor.warning || !sensor.ready ||
+    (sensor.source==='usb' && !sensor.closed),warning:!!sensor.warning} : null;
   return json({...response,
-    products:products.map(({id,name,size,price,art,stock,category})=>({id,name,size,price,art,stock,category})),
-    session:session ? {cart:session.cart,phase:session.phase,until:session.until} : null
+    products:products.filter(p=>sensor?.source!=='usb'||p.grams).map(({id,name,size,price,art,stock,category})=>({id,name,size,price,art,stock,category})),
+    session:session ? {cart:session.cart,phase:session.phase,until:session.until,automatic} : null
   });
 }
 
@@ -208,7 +211,9 @@ async function command(db, me, body, key=null, resume=null) {
     && Number.isSafeInteger(version) && version>=0 && typeof action==='string'
     && data && typeof data==='object' && !Array.isArray(data), 'Solicitud no válida.');
   const row = await hotel(db,me,id);
-  requireThat(action!=='save' || row.owner===me.id, 'Solo el administrador puede editar el catálogo.',403);
+  const sensing=['arm','weigh','seal'].includes(action);
+  requireThat(!(action==='save'||sensing) || row.owner===me.id,
+    'Solo el administrador puede editar el catálogo o conectar sensores.',403);
   const conflict = 'El estado ha cambiado. Revisa la cesta actualizada.';
   requireThat(row.version===version, conflict,409);
   const previous = JSON.parse(row.state);
@@ -224,7 +229,7 @@ async function command(db, me, body, key=null, resume=null) {
   }
   if (!resume && !key && state.session?.terminal) {
     requireThat(action==='cancel' || state.session.until>now,'Sesión caducada. Cancela la sesión.',409);
-    requireThat(['cancel','resolve'].includes(action),'Finaliza la compra en el terminal.',409);
+    requireThat(sensing || ['cancel','resolve'].includes(action),'Finaliza la compra en el terminal.',409);
   }
   const sales = [];
   state.sales = sales;
@@ -235,7 +240,7 @@ async function command(db, me, body, key=null, resume=null) {
       Easyco.apply(state,action,data,now);
     }
     if (key && action==='start') Object.assign(state.session,{terminal:key,actor:pending?.actor||me.id});
-    if (state.session?.terminal) {
+    if (state.session?.terminal && !sensing) {
       state.session.until = now + (state.session.phase==='paused' ? 600000 : 180000);
     }
   } catch (e) {

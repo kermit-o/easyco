@@ -60,6 +60,47 @@ const Easyco = (() => {
     return items.reduce((sum, p) => sum + p.price * p.qty, 0);
   }
 
+  // One tared scale per SKU. Demo masses include illustrative packaging.
+  const sampleGrams={water:520,sandwich:200,juice:350,chocolate:90,coffee:265,
+    chips:50,sparkling:350,bar:55,salad:250};
+  function channels(store,source) {
+    return store.products.filter(p=>source==='demo'||p.grams).map(p=>({
+      id:p.id,stock:p.stock,unit:source==='demo'?(p.grams||sampleGrams[p.art]||100):p.grams
+    }));
+  }
+
+  function weigh(store,data,now) {
+    const s=store.session, sensor=s?.sensor;
+    const {run,seq,grams}=data;
+    assert(s?.phase==='shopping' && sensor && !sensor.closed && run===sensor.run,
+      'Lectura fuera de la sesión activa.');
+    assert(Number.isSafeInteger(seq) && seq>sensor.seq,'Lectura repetida o antigua.');
+    const shelves=channels(store,sensor.source);
+    assert(grams && typeof grams==='object' && !Array.isArray(grams) &&
+      Object.keys(grams).length===shelves.length && shelves.every(({id})=>
+        Number.isSafeInteger(grams[id]) && grams[id]>=0 && grams[id]<=100000000),
+      'Se necesita un peso entero en gramos por bandeja.');
+    const cart={};
+    let warning='';
+    for(const {id,stock,unit} of shelves) {
+      const remaining=Math.round(grams[id]/unit);
+      if(remaining>stock || Math.abs(grams[id]-remaining*unit)>unit*0.1) {
+        warning='Revisa el peso de la bandeja '+id+'.';
+        break;
+      }
+      if(stock>remaining) cart[id]=stock-remaining;
+    }
+    const items=lines(store,cart);
+    if (!warning && total(items)>hold) warning='Superas los 30 € de reserva. Devuelve algún producto.';
+    if (!warning && !sensor.ready && items.length) warning='Comprueba el stock inicial antes de retirar productos.';
+    // Reject the whole frame on ambiguity. Record the warning so checkout stays locked.
+    Object.assign(sensor,{seq,grams,at:now,warning});
+    if(!warning) {
+      s.cart=cart;
+      sensor.ready=true;
+    }
+  }
+
   function apply(store, type, data = {}, now = Date.now()) {
     const s = store.session;
     const p = store.products.find(x => x.id === data.id);
@@ -68,9 +109,28 @@ const Easyco = (() => {
         assert(!s, 'Ya hay una sesión en curso.');
         store.session = {phase:'shopping', cart:{}};
         break;
+      case 'arm': {
+        assert(s?.phase==='shopping' && !s.sensor && !lines(store).length,'Se necesita una cesta vacía.');
+        assert(['demo','usb'].includes(data.source) && channels(store,data.source).length,
+          'Configura el peso por unidad en Inventario.');
+        s.sensor={source:data.source,run:crypto.randomUUID(),seq:0,ready:false,closed:false};
+        break;
+      }
+      case 'weigh':
+        weigh(store,data,now);
+        break;
+      case 'seal': {
+        const sensor=s?.sensor;
+        assert(s?.phase==='shopping' && sensor?.source==='usb' && sensor.run===data.run &&
+          !sensor.closed && sensor.ready && !sensor.warning && sensor.at>0 && now-sensor.at<15000 && lines(store).length,
+          'Espera una lectura válida y reciente con productos.');
+        sensor.closed=true;
+        break;
+      }
       case 'take':
       case 'return': {
         assert(s?.phase === 'shopping' && p, 'Abre una sesión de compra.');
+        assert(!s.sensor,'La cesta se actualiza desde los sensores.');
         const qty = (s.cart[p.id] || 0) + (type === 'take' ? 1 : -1);
         assert(qty >= 0 && qty <= p.stock, 'Cantidad no disponible.');
         const next = {...s.cart, [p.id]:qty};
@@ -80,11 +140,14 @@ const Easyco = (() => {
       }
       case 'review':
         assert(s?.phase === 'shopping' && lines(store).length, 'Elige al menos un producto.');
+        assert(!s.sensor || (s.sensor.ready && !s.sensor.warning &&
+          (s.sensor.source==='demo' || s.sensor.closed)), 'Espera la confirmación de los sensores.');
         s.phase = 'review';
         break;
       case 'back':
         assert(s?.phase === 'review', 'Revisión no disponible.');
         s.phase = 'shopping';
+        if(s.sensor) {s.sensor.closed=false; s.sensor.at=0;}
         break;
       case 'issue':
         assert(s?.phase === 'review', 'Revisa la cesta primero.');
@@ -96,6 +159,7 @@ const Easyco = (() => {
         const issue = store.issues.find(i => i.id === data.id && i.open);
         assert(issue && s?.phase === 'paused', 'La incidencia ya no está abierta.');
         issue.open = false;
+        if(s.sensor) {s.sensor.closed=false; s.sensor.at=0;}
         s.phase = 'shopping';
         break;
       }
@@ -124,7 +188,9 @@ const Easyco = (() => {
         assert(Number.isInteger(price) && price>0 && price<=hold, 'Precio permitido de 0,01 € a 30 €.');
         assert(Number.isInteger(stock) && stock>=0 && stock<=9999, 'Stock inválido.');
         assert(['Bebidas','Snacks','Comida','Otros'].includes(category), 'Categoría inválida.');
-        const fields = {name:name.trim(), size:size.trim(), price, stock, category};
+        const grams=data.grams ?? p?.grams ?? 0;
+        assert(Number.isInteger(grams) && grams>=0 && grams<=10000,'Peso por unidad no válido.');
+        const fields = {grams,name:name.trim(), size:size.trim(), price, stock, category};
         if (p) Object.assign(p, fields);
         else store.products.push({...fields, id:store.products.length+1, art:'box'});
         break;
@@ -160,6 +226,6 @@ const Easyco = (() => {
     return {periods, start, sales:sales.reverse(), ranking:[...ranking].sort((a,b)=>b[1]-a[1])};
   }
 
-  return {hold, initialProducts, seed, day, lines, total, apply, report};
+  return {hold, channels, initialProducts, seed, day, lines, total, apply, report};
 })();
 if (typeof module !== 'undefined') module.exports = Easyco;

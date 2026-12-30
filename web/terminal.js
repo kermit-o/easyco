@@ -53,7 +53,8 @@ function welcome() {
 }
 
 function catalogue() {
-  return `<section class="shelf"><h1>${t('choose')}</h1><p>${t('explain')}</p>
+  const auto=current.session.automatic;
+  return `<section class="shelf"><h1>${t('choose')}</h1><p>${t(auto?'automatic':'explain')}</p>
     <div class="products">${current.products.map(p=>{
       const qty=current.session.cart[p.id]||0;
       const name=productName(p);
@@ -62,8 +63,8 @@ function catalogue() {
       return `<article class="product ${qty?'picked':''}">
         <div class="pack ${p.art}">${art(p.art)}</div>
         <b>${name}</b><small>${escapeHTML(p.size)} · ${cash(p.price)}</small>
-        <div class="spread">${counter('return','remove','minus',!qty)}
-        <strong>${p.stock?qty:t('out')}</strong>${counter('take','add','plus',qty>=p.stock)}</div></article>`;
+        ${auto?`<strong>${qty} × ${cash(p.price)}</strong>`:`<div class="spread">${counter('return','remove','minus',!qty)}
+        <strong>${p.stock?qty:t('out')}</strong>${counter('take','add','plus',qty>=p.stock)}</div>`}</article>`;
     }).join('')}</div></section>`;
 }
 
@@ -73,7 +74,7 @@ function lines(items) {
 }
 
 function basket() {
-  const {cart,phase}=current.session;
+  const {cart,phase,automatic}=current.session;
   const items=current.products.filter(p=>cart[p.id]).map(p=>({...p,qty:cart[p.id]}));
   const amount=items.reduce((sum,p)=>sum+p.price*p.qty,0);
   const review=phase==='review';
@@ -85,7 +86,7 @@ function basket() {
     ${review?
       button('pay',t('pay')+' · '+cash(amount),'check','primary')+
       button('back',t('modify'),'edit')+button('issue',t('issue'),'issues','plain'):
-      button('review',t('review'),'bag','primary',items.length?'':'disabled')+
+      button('review',t(automatic?.blocked?(automatic.warning?'checkTray':'weighing'):'review'),'bag','primary',items.length&&!automatic?.blocked?'':'disabled')+
       button('cancel',t('cancel'),'','plain')}
   </section>`;
 }
@@ -251,7 +252,7 @@ document.addEventListener('click',async e=>{
       show('language',codes.map(code=>button('lang',languages[code],lang===code?'check':'','',`data-id="${code}"`)).join(''));
       break;
     case 'lang': lang=id; dialog.close(); render(); break;
-    case 'help': show('help',`<p>${t('subtitle')}</p><p>${t('explain')}</p><p>${t('hold')} · ${cash(3000)}</p>`); break;
+    case 'help': show('help',`<p>${t('subtitle')}</p><p>${t(current?.session?.automatic?'automatic':'explain')}</p><p>${t('hold')} · ${cash(3000)}</p>`); break;
     case 'full':
       try { if(document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); }
       catch {toast(t('full')+' · '+t('retry'));}
@@ -297,7 +298,7 @@ setInterval(()=>{
 },500);
 setInterval(()=>{
   if(!document.hidden && (current?.pending || current?.session || current?.busy)) sync(true);
-},5000);
+},2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
 window.addEventListener('pageshow',e=>{ if(e.persisted) finish(); });
 sync();

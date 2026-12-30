@@ -1,6 +1,31 @@
-# Easyco · 0.4
+# Easyco · 0.5
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Sensores de peso
+
+En el panel, abre **Sensores** o usa el enlace `/#sensores`. Pulsa **Probar recorrido · 30 €** para abrir una sesión de prueba y reproducir un recorrido en el catálogo inicial. Se retiran dos aguas y un sándwich y se devuelve un agua. El saldo final es 9 €. Revisa y confirma el cobro o cancela. Las reservas se procesan con la pasarela de pruebas configurada.
+
+Para usar dos pantallas, abre **Terminal** desde el mismo establecimiento. Inicia allí la compra con una tarjeta de prueba. En el panel, abre **Sensores**, actualiza y elige **Reproducir recorrido** o **Simular pesos**. La cesta de la pantalla del cliente se actualiza al consultar el servidor. Solo el terminal que inició la sesión puede aprobar esa compra.
+
+### Controlador USB experimental
+
+1. Como administrador, edita cada producto en **Inventario**. Registra el peso bruto de una unidad con envase en gramos enteros y el stock exacto. Los artículos sin peso quedan fuera del modo USB. Los pesos sugeridos en la simulación son ficticios.
+2. Usa una bandeja tarada por referencia. Conecta un controlador que entregue pesos estables por puerto serie a 115200 baudios. Abre una cesta vacía, pulsa **Conectar USB** en un navegador con Web Serial y selecciona el puerto. Mantén abierto el panel. El primer pesaje válido debe coincidir con el inventario completo.
+3. Envía un objeto JSON por línea terminada en LF. Incluye todos los canales configurados, con el número de bandeja como clave. Usa pesos absolutos en gramos enteros y una secuencia positiva creciente durante toda la sesión, incluso tras reconectar. Emite una lectura estable al cambiar el peso y al cerrar la puerta. Evita transmitir muestras crudas continuas. El cuerpo de la petición completa admite 4096 caracteres.
+
+Ejemplo para 22 aguas de 520 g y 8 sándwiches de 200 g.
+
+```jsonl
+{"seq":1,"grams":{"1":11440,"2":1600}}
+{"seq":2,"grams":{"1":10400,"2":1600}}
+{"seq":3,"grams":{"1":10400,"2":1400}}
+{"seq":4,"grams":{"1":10920,"2":1400},"closed":true}
+```
+
+El controlador debe estabilizar las medidas. El servidor admite una desviación de hasta el 10 % del peso de una unidad por bandeja. Si el peso es ambiguo, supera el stock o la cesta rebasa 30 €, se mantiene la última cesta válida y se bloquea la revisión. El pago requiere una lectura válida, el cierre del pesaje y la confirmación del cliente. El campo opcional `closed` indica el cierre de puerta. También puedes pulsar **Cerrar pesaje** dentro de los 15 segundos siguientes a una lectura válida. Si vuelves a abrir la cesta, reconecta el controlador y envía una nueva lectura. Antes de cancelar, devuelve los productos físicos.
+
+El prototipo utiliza la sesión del administrador para transmitir lecturas. Requiere un controlador que implemente este formato. No incluye firmware, reconocimiento visual, lectores autenticados individualmente ni identificación de productos colocados en otra bandeja. Solo admite un comprador por establecimiento. La conexión física queda pendiente de validación.
 
 ## Pagos de prueba
 
@@ -114,4 +139,4 @@ npm run build
 
 Las pruebas usan bases temporales en memoria. Una de ellas fuerza un fallo al guardar un evento para comprobar la reversión de la transacción.
 
-Hay una sesión de compra simulada por hotel. El historial inicial de ejemplo se genera en el cliente y las ventas nuevas se almacenan en el servidor. El panel calcula los períodos según el calendario del dispositivo. El piloto aún requiere validar la conexión con una cuenta de pruebas, autenticar dispositivos físicos y asociar las lecturas a sesiones independientes antes de probar una tienda real.
+Hay una sesión de compra simulada por hotel. El historial inicial de ejemplo se genera en el cliente y las ventas nuevas se almacenan en el servidor. El panel calcula los períodos según el calendario del dispositivo. Antes del uso en tienda se debe validar y autenticar el hardware y comprobar la identificación de compras simultáneas.

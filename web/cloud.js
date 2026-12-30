@@ -118,6 +118,7 @@ async function manageCompany(action,fields) {
 }
 
 const labels = {
+  arm:'Sensores activados',weigh:'Peso registrado',seal:'Pesaje cerrado',
   declined:'Tarjeta rechazada',extend:'Sesión ampliada',start:'Preautorización simulada',take:'Producto retirado',return:'Producto devuelto',
   review:'Revisión de la cesta',back:'Cesta reabierta',pay:'Pago simulado confirmado',
   issue:'Incidencia abierta',resolve:'Incidencia revisada',cancel:'Sesión cancelada',save:'Catálogo actualizado'

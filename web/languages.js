@@ -1,6 +1,9 @@
 // Column order matches the language switcher. Merchant-entered product names stay intact.
 const languages = {es:'Español',fr:'Français',en:'English',nl:'Nederlands'};
 const words = {
+  automatic:['Toma o devuelve productos en la bandeja. La cesta se actualiza sola.','Prenez ou reposez les articles sur le plateau. Le panier se met à jour automatiquement.','Take or return items on the tray. Your basket updates automatically.','Neem producten of leg ze terug op de schaal. Je mandje wordt automatisch bijgewerkt.'],
+  weighing:['Esperando la confirmación del peso','En attente de la confirmation du poids','Waiting for weight confirmation','Wachten op de gewichtscontrole'],
+  checkTray:['Revisa la bandeja o pide ayuda.','Vérifiez le plateau ou demandez de l’aide.','Check the tray or ask for help.','Controleer de schaal of vraag hulp.'],
   cards:['Tarjetas de prueba','Cartes de test','Test cards','Testkaarten'],
   local:['Simulador local','Simulation locale','Local simulator','Lokale simulatie'],
   approved:['Pago aprobado','Paiement accepté','Approved payment','Betaling goedgekeurd'],

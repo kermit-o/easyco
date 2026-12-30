@@ -211,3 +211,21 @@ header .select{min-width:0;max-width:55%}
 .payment-summary small{margin-left:auto}
 .profiles{flex-direction:column}
 .profiles button{min-height:50px}
+.scaleHead,.scaleButtons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.scaleHead{justify-content:space-between;margin-bottom:var(--gap);background:linear-gradient(115deg,#fff,#eeedff)}
+.scaleHead>div:first-child{flex:1 1 300px}
+.scaleHead p,.scaleGuide p{font-size:.92rem;margin:10px 0}
+.scaleHead i{color:var(--blue)}
+.scaleStatus{margin:4px 0 16px;flex-wrap:wrap}
+.scaleStatus b{color:var(--blue)}
+.scaleCard>div:first-child{position:relative}
+.scaleCard>div>span{position:absolute;top:6px;left:8px;font-size:.78rem;color:var(--sub)}
+.scaleCard.picked{border-color:var(--blue)}
+.scaleCard.picked>div:first-child{background:#eeedff}
+.scaleCard strong{font-size:1.3rem;font-variant-numeric:tabular-nums}
+.scaleCard meter{width:100%;margin:4px 0 12px;accent-color:#0da68a}
+.scaleCard small{margin-bottom:8px}
+.scaleGuide code{overflow-wrap:anywhere;white-space:normal;color:var(--blue)}
+.scaleWarn{background:#fff1d2;color:#85420f;padding:12px;border-radius:12px;font-size:.92rem}
+.scales>div{min-width:0}
+@media(max-width:620px){.scales .counter{gap:4px;font-size:.78rem}.scales .counter button{padding:6px;width:30px}.scaleButtons{gap:6px}}

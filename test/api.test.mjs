@@ -220,3 +220,80 @@ test('Extending an active session keeps the basket and restores the time limit',
   assert.deepEqual(next.session.cart,first.session.cart);
   assert.equal((await device('cancel',3)).session,null);
 });
+
+test('Automatic basket uses absolute measurements, tracks returns and never confirms a guest payment',async t=>{
+  const {admin,id,op}=await setup(t);
+  const terminal=(action,version,data={})=>admin.send('terminal',{
+    hotel:id,key:tab,action,version,data,requestId:crypto.randomUUID()
+  });
+  const tab=crypto.randomUUID();
+  const code=(await op.open()).me.id;
+  await admin.manage('grant',{code});
+  const started=await terminal('start',0);
+  assert.equal((await terminal('arm',1,{source:'demo'})).status,403);
+  assert.equal((await op.act(id,'arm',1,{source:'demo'})).status,403);
+  const active=await admin.act(id,'arm',1,{source:'demo'});
+  const run=active.state.session.sensor.run;
+  const grams={1:11440,2:1600,3:4900,4:270,5:3975,6:450,7:4200,8:110,9:1750};
+  const frame=(v,seq,weights={})=>admin.act(id,'weigh',v,{run,seq,grams:{...grams,...weights}});
+  assert.equal((await frame(2,1)).state.session.sensor.ready,true);
+  assert.equal((await terminal('take',3,{id:1})).status,422);
+  assert.equal((await op.act(id,'weigh',3,{run,seq:2,grams})).status,403);
+  assert.deepEqual((await frame(3,2,{1:10400})).state.session.cart,{1:2});
+  assert.equal((await frame(4,2)).status,422);
+  assert.equal((await frame(4,1)).status,422);
+  assert.deepEqual((await frame(4,3,{1:10400})).state.session.cart,{1:2});
+  const read=await frame(5,4,{1:10918,2:1400});
+  assert.deepEqual(read.state.session.cart,{1:1,2:1});
+  assert.equal(read.state.products[0].stock,22);
+  const guest=await terminal('open',6);
+  assert.equal(guest.session.until,started.session.until);
+  assert.deepEqual(guest.session.cart,{1:1,2:1});
+  assert.ok(!JSON.stringify(guest).includes(run));
+  assert.equal((await admin.act(id,'review',6)).status,409);
+  assert.equal((await terminal('review',6)).status,200);
+  assert.equal((await frame(7,5)).status,422);
+  assert.equal((await admin.act(id,'pay',7)).status,409);
+  const paid=await terminal('pay',7);
+  assert.equal(paid.receipt.amount,900);
+  assert.equal(paid.receipt.payment.released,2100);
+  assert.equal((await admin.read(id)).state.products[0].stock,21);
+  assert.equal((await frame(8,6)).status,422);
+  await admin.act(id,'start',8);
+  await admin.act(id,'arm',9,{source:'demo'});
+  assert.equal((await frame(10,7)).status,422);
+});
+
+test('USB requires configured channels, baseline, complete frames, valid stock and fresh sealing',async t=>{
+  const {admin,id}=await setup(t);
+  const product=(await admin.read(id)).state.products[0];
+  const act=(action,v,data)=>admin.act(id,action,v,data);
+  assert.equal((await act('save',0,{...product,grams:0.1})).status,422);
+  await act('save',0,{...product,grams:500});
+  await act('start',1);
+  const run=(await act('arm',2,{source:'usb'})).state.session.sensor.run;
+  const weigh=(v,seq,g)=>act('weigh',v,{run,seq,grams:{1:g}});
+  for(const grams of [{},{1:500,2:0},{1:-1},{1:'11000'},{1:2.5}]) {
+    assert.equal((await act('weigh',3,{run,seq:1,grams})).status,422);
+  }
+  assert.ok((await weigh(3,1,10500)).state.session.sensor.warning);
+  assert.equal((await weigh(4,2,11000)).state.session.sensor.ready,true);
+  assert.deepEqual((await weigh(5,3,10500)).state.session.cart,{1:1});
+  for(const [i,grams] of [10250,11500,0].entries()){
+    const reading=await weigh(6+i,4+i,grams);
+    assert.ok(reading.state.session.sensor.warning);
+    assert.deepEqual(reading.state.session.cart,{1:1});
+    assert.equal((await act('seal',7+i,{run})).status,422);
+    assert.equal((await act('review',7+i)).status,422);
+  }
+  await weigh(9,7,10000);
+  assert.equal((await act('review',10)).status,422);
+  assert.equal((await act('seal',10,{run})).status,200);
+  assert.equal((await weigh(11,8,10500)).status,422);
+  assert.equal((await act('review',11)).status,200);
+  await act('back',12);
+  assert.equal((await act('seal',13,{run})).status,422);
+  assert.equal((await act('review',13)).status,422);
+  assert.equal((await act('cancel',13)).status,200);
+  assert.equal((await admin.read(id)).state.products[0].stock,22);
+});
