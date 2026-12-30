@@ -361,3 +361,34 @@ dialog:has(#deviceForm){width:min(630px,96%)}
  .billPlans article{padding:12px}
  .billPlans span{min-width:60px}
 }
+
+.hardware{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hardware .spread,.hardware .row{flex-wrap:wrap}
+.hardware .opsBar>.row{max-width:100%}
+.hardware .select{max-width:min(100%,290px)}
+.hwGrid,.hwSide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);align-items:start}
+.hwSide{grid-template-columns:minmax(0,1fr)}
+.hwCase{padding:9px 16px 15px;border:6px solid #dfe4f4;border-radius:15px;margin:17px 0 11px;background:linear-gradient(90deg,#eff4fc,#f9fbff 12%,#f9fbff 88%,#eff4fc);box-shadow:inset 0 2px 6px #34437712}
+.hwCase.opened{border-color:#b4dcd2;background:#f6fcfb}
+.hwTray{font-size:.92rem;padding:13px 0 10px;border-bottom:5px solid #ced8eb;box-shadow:0 3px 0 #e7ecf7}
+.hwTray .spread{gap:4px}
+.hwGoods{display:flex;align-items:end;min-height:60px;margin:5px 0}
+.hwGoods .art{width:clamp(28px,3.8vw,52px);height:57px}
+.hwCounter{display:flex;align-items:center;gap:12px;font-weight:600}
+.hwCounter button{padding:7px;color:var(--blue)}
+.hwAction{background:linear-gradient(114deg,#f7f7ff,#ebeaff);border-color:#dcdafc}
+.hwAction p,.hwGuide p{font-size:.94rem;margin:10px 0 15px}
+.hwContacts,.contactBar>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.hwContacts{margin-bottom:16px}
+.hwContacts b,.contactBar b{font-size:.95rem}
+.hwItem{border-top:1px solid var(--border);padding:10px 0;font-size:.92rem}
+.hwLog>div{display:flex;align-items:center;gap:9px;color:var(--sub);margin-top:11px;font-size:.88rem}
+.hwLog>div:first-of-type{color:#3531ae;font-weight:600}
+.hwGuide,.contactBar{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.hwGuide{margin-top:var(--gap)}
+.hwGuide>div,.contactBar>div{flex:1 1 340px}
+.contactBar{margin:0 0 var(--gap)}
+.contactBar>div{grid-template-columns:repeat(3,minmax(0,1fr))}
+.contactBar p{flex:1 1 240px;margin:0;font-size:.92rem}
+@media(max-width:820px){.hwGrid{grid-template-columns:minmax(0,1fr)}.hwCase{padding:6px 12px}.hwGoods{min-height:34px}.hwGoods .art{height:36px;width:33px}}
+@media(max-width:470px){.hwGoods .art{width:24px}.hwCounter{gap:7px}.hwTray{font-size:.86rem}.contactBar>div{display:flex;flex-wrap:wrap}}

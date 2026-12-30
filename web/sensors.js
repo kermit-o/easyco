@@ -20,6 +20,7 @@ function sensorsView() {
   const shelves=Easyco.channels(store,usb?'usb':'demo',device);
   const items=s?Easyco.lines(store):[];
   const amount=Easyco.total(items);
+  const guard=sensor?.guard;
   const canPlay=!sensor && shelves.filter(p=>p.stock>0).length>=1;
   const connected=serialLink && serialLink.run===sensor?.run;
   const label=usb?(sensor.closed?'Pesaje cerrado':connected?'USB conectado':'USB desconectado'):
@@ -31,16 +32,21 @@ function sensorsView() {
     ${!fridge&&store.devices?.length?'<p>Stock sin asignar. Para probar una nevera, ábrela desde Neveras.</p>':''}
     <p>${!s?'Inicia una compra de prueba con una reserva de 30 €. También puedes abrir el terminal del cliente y acercar allí la tarjeta.':
       !sensor?'Reserva activa. Elige cómo recibir los pesos antes de retirar productos.':
+      guard?'Controlador de prueba. El cierre requiere el peso final y la confirmación del pestillo.':
       usb?'Una bandeja por producto. El controlador puede cerrar el pesaje al cerrar la puerta.':
       'Cada retirada reduce el peso del estante y actualiza la cesta. Prueba también a devolver un producto.'}</p></div>
     <div class="scaleButtons">
       ${!sensor?(canPlay?button('demoRun',s?'Reproducir recorrido':'Probar recorrido · 30 €','play','primary'):'')+
         (s?button('demoArm','Simular pesos','sensors'):button('start','Acercar tarjeta','card')):''}
       ${s && !sensor && usbReady || usb && !connected && !sensor.closed ?
-        button('usbArm','Conectar USB','sensors'):''}
-      ${connected?button('seal','Cerrar pesaje','check','primary'):''}
+        button('usbArm',guard?'Reconectar controlador':'Conectar USB','sensors'):''}
+      ${device && s && !sensor && usbReady && s.payment?.reference?
+        button('doorArm','Controlador con puerta','hardware'):''}
+      ${button('go','Banco de pruebas','','link','hardware')}
+      ${connected&&!guard?button('seal','Cerrar pesaje','check','primary'):''}
       ${button('refresh','Actualizar','','link')}
     </div></article>
+    ${guard?controllerStatus(guard,sensor.closed && !items.length):''}
     <div class="sim scales">
       <article class="basket"><div class="spread"><h2>Cesta en directo</h2>${icon('bag')}</div>
         <p>${s?.terminal?'Terminal del cliente':s?'Simulador · Reserva de 30 €':'Sin sesión'}</p>
@@ -72,11 +78,11 @@ function sensorsView() {
             `<small>${qty} en cesta · ${stock} iniciales</small>`}
             </div>`;
         }).join('')}</div>
-        <article class="scaleGuide"><h2>Conectar una balanza</h2>
+        ${guard?'<article class="scaleGuide"><h2>Controlador Easyco 1</h2><p>El puerto transmite el identificador de sesión al controlador. Solo se leen los contactos de puerta, pestillo y lector y los pesos. No se acciona la cerradura.</p></article>':`<article class="scaleGuide"><h2>Conectar una balanza</h2>
         <p>${fridge?'Configura el controlador con el identificador de esta nevera.':'En Inventario, edita cada producto y guarda el peso con envase.'} Tara cada bandeja sin productos y coloca las unidades indicadas en el stock. Abre una cesta vacía y conecta el controlador USB.</p>
         <small>${usbReady} bandejas configuradas · ${navigator.serial?'Puerto serie disponible':'Este navegador no ofrece acceso al puerto serie'}</small>
         <p>Usa un controlador a 115200 baudios que envíe una línea JSON por lectura estable. Incluye todos los pesos en gramos, con el número de bandeja como clave y una secuencia creciente.</p>
-        <code>${esc(JSON.stringify({device,seq:1,grams:Object.fromEntries(serialTrays.map(c=>[c.id,c.unit*c.stock]))}))}</code></article>
+        <code>${esc(JSON.stringify({device,seq:1,grams:Object.fromEntries(serialTrays.map(c=>[c.id,c.unit*c.stock]))}))}</code></article>`}
       </div>
     </div>`;
 }
@@ -99,7 +105,7 @@ async function changeScale(id) {
 async function sensorAction(action,id) {
   if(waiting || playing || !manager()) return;
   if(action==='scaleChange') return changeScale(Number(id));
-  if(action==='usbArm') return connectScale();
+  if(action==='usbArm'||action==='doorArm') return connectScale(action==='doorArm');
   if(action==='seal') {
     const link=serialLink;
     if(!link || !activeRun(link.run)) return;
@@ -164,20 +170,41 @@ function monitorPort(port,hotel,device,run) {
   };
 }
 
-async function connectScale() {
+// The only outbound message is a session handshake. No actuator command.
+async function controllerHello(port,device,run,after) {
+  const writer=port.writable.getWriter();
+  try {
+    await writer.write(new TextEncoder().encode('EASYCO/1 '+device+' '+run+' '+after+'\n'));
+  } finally {writer.releaseLock();}
+}
+
+async function connectScale(guarded=false) {
   if(serialLink || !navigator.serial || page!=='sensors') return notify('Acceso al puerto serie no disponible.');
   const hotel=selected().id, initial=version;
-  let port,reader,link,stopMonitor;
+  let port,reader,link,stopMonitor,helloTimer,timeout;
   try {
     port=await navigator.serial.requestPort();
     await port.open({baudRate:115200});
     if(page!=='sensors'||selected().id!==hotel || version!==initial || serialLink) return;
-    if(!store.session.sensor && !await commit('arm',{source:'usb'})) return;
-    const {source,run}=store.session.sensor;
+    if(!store.session.sensor && !await commit('arm',{source:'usb',guarded})) return;
+    const {source,run,guard}=store.session.sensor;
     if(source!=='usb' || !activeRun(run)) return;
     reader=port.readable.getReader();
     serialLink=link={reader,run,initialSeq:store.session.sensor.seq};
     stopMonitor=monitorPort(port,hotel,store.session.device,run);
+    if(guard) {
+      const device=store.session.device;
+      const hello=()=>controllerHello(port,device,run,link.initialSeq);
+      await hello();
+      // Some serial boards reset when the port opens.
+      helloTimer=setTimeout(()=>{if(activeRun(run)) hello().catch(()=>{});},1800);
+      timeout=setTimeout(()=>{
+        if(serialLink===link) {
+          notify('El controlador no ha respondido. Comprueba el identificador y la calibración.');
+          reader.cancel().catch(()=>{});
+        }
+      },12000);
+    }
     render();
     let buffer='';
     const decoder=new TextDecoder();
@@ -191,12 +218,26 @@ async function connectScale() {
       for(const line of frames) {
         if(!line.trim()) continue;
         if(!activeRun(run) || modal.open || waiting) return;
-        const {seq,grams,closed,device}=JSON.parse(line);
+        if(line.length>3800) throw Error();
+        if(guard && !line.trimStart().startsWith('{')) continue;
+        const {seq,grams,closed,device,protocol,channel,door,locked,reader:status}=JSON.parse(line);
+        if(!guard && protocol==='easyco-1') {
+          notify('Este equipo requiere el modo Controlador con puerta. Cancela la sesión vacía y vuelve a empezar.');
+          return;
+        }
         if((device??null)!==(store.session.device??null)) {
           notify('El controlador pertenece a otra nevera. Revisa su identificador.');
           return;
         }
         if(Number.isSafeInteger(seq) && seq<=store.session.sensor.seq) continue;
+        if(guard) {
+          if(channel!==run) continue;
+          clearTimeout(helloTimer);
+          clearTimeout(timeout);
+          if(!await commit('weigh',{run,seq,grams,device,protocol,channel,door,locked,reader:status})) return;
+          if(store.session?.sensor?.closed) return;
+          continue;
+        }
         if(!await commit('weigh',{run,seq,grams,device})) return;
         // A door switch may finish weighing, but never approve or initiate payment.
         if(closed===true && activeRun(run) && !store.session.sensor.warning && Easyco.lines(store).length) {
@@ -207,6 +248,8 @@ async function connectScale() {
   } catch(e) {
     if(e.name!=='NotFoundError') notify('Conexión interrumpida. Verifica el puerto y las lecturas.');
   } finally {
+    if(helloTimer) clearTimeout(helloTimer);
+    if(timeout) clearTimeout(timeout);
     stopMonitor?.();
     if(serialLink===link) serialLink=null;
     reader?.releaseLock();

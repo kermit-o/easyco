@@ -77,16 +77,42 @@ async function stripeTest(job, secret, transport) {
   throw Error('Unexpected payment state');
 }
 
+// Only the server selects a registered provider. A terminal or serial reader
+// cannot supply an adapter, an authorization reference or a capture amount.
+const paymentProviders=new Map([
+  ['local',{external:false,execute:localPayment}],
+  ['stripe_test',{external:true,execute:stripeTest}]
+]);
+async function runAdapter(adapter,job) {
+  const operation={start:'authorize',pay:'capture',cancel:'void'}[job.action];
+  if(!['start','pay','cancel'].includes(job.action) || !testMethods.has(job.profile) ||
+    (job.action==='pay' && (!Number.isInteger(job.amount)||job.amount<1||job.amount>3000)))
+    throw Error('Invalid test operation');
+  const request=Object.freeze({
+    operation,mode:job.mode,action:job.action,id:job.id,at:job.at,device:job.device??null,
+    reference:job.reference??null,profile:job.profile,retry:!!job.retry,
+    amount:job.action==='pay'?job.amount:0,currency:'eur',hold:3000
+  });
+  const result=await adapter(request);
+  const allowed={start:['authorized','declined'],pay:['captured','canceled'],cancel:['canceled']};
+  if(!result || result.mode!==job.mode || !allowed[job.action].includes(result.outcome) ||
+    typeof result.reference!=='string' || !result.reference || result.reference.length>160 ||
+    (job.reference && result.reference!==job.reference)) throw Error('Unconfirmed provider result');
+  const expected=summary(request,result.outcome,result.reference,result.reason);
+  if(['held','captured','released'].some(key=>expected[key]!==result[key]))
+    throw Error('Provider amount mismatch');
+  return expected;
+}
+
 const Payments = {
   mode:gatewayMode,
   validProfile:profile=>testMethods.has(profile),
-  async execute(job, secret, transport=fetch) {
-    if(!['start','pay','cancel'].includes(job.action) || !testMethods.has(job.profile) ||
-      (job.action==='pay' && (!Number.isInteger(job.amount)||job.amount<1||job.amount>3000)))
-      throw Error('Invalid test operation');
-    if (job.mode==='local') return localPayment(job);
-    if (job.mode==='stripe_test') return stripeTest(job,secret,transport);
-    throw Error('Live and unknown payment modes are disabled');
+  external:mode=>paymentProviders.get(mode)?.external===true,
+  runAdapter,
+  async execute(job,secret,transport=fetch) {
+    const provider=paymentProviders.get(job.mode);
+    if(!provider) throw Error('Live and unknown payment modes are disabled');
+    return runAdapter(request=>provider.execute(request,secret,transport),job);
   }
 };
 export default Payments;

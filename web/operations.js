@@ -43,6 +43,10 @@ function operationsReport(state,monitor,days=1) {
     }
     const link=monitor.links?.[d.id];
     if(sensor?.source==='usb' && !sensor.closed && s.phase==='shopping' && !c.pending && d!==general) {
+      const guard=sensor.guard;
+      if(guard && guard.door==='closed' && guard.locked===false)
+        add(0,'signal','Puerta sin bloquear','Comprueba el pestillo antes de revisar la compra.','sensors');
+      if(guard?.door==='open') d.phase='Puerta abierta';
       if(link?.status==='disconnected') {
         d.signal='USB desconectado';
         add(0,'signal',d.signal,'El navegador detectó que se retiró el controlador.','sensors');
@@ -52,10 +56,13 @@ function operationsReport(state,monitor,days=1) {
       } else if(now-(link?.seen||sensor.at||sensor.armedAt||0)>=35000) {
         d.signal='Sin señal';
         add(0,'signal',d.signal,'Sin comunicación de la pestaña USB durante al menos 35 s.','sensors');
+      } else if(guard && now-(sensor.at||sensor.armedAt||0)>=15000) {
+        d.signal='Controlador sin lecturas';
+        add(0,'signal',d.signal,'Sin muestras desde hace al menos 15 s. Revisa el puerto y la báscula.','sensors');
       } else d.signal=link?'Puerto abierto':'Esperando señal';
     } else if(sensor?.source==='demo') d.signal='Simulación';
     else if(sensor?.closed) d.signal='Pesaje cerrado';
-    if(d.usb?.warning && !d.paused) add(1,'signal','Revisar peso',d.usb.warning,d.active?'sensors':'device');
+    if(d.usb?.warning && !d.paused) add(sensor?.guard?0:1,'signal',sensor?.guard?'Revisar controlador':'Revisar peso',d.usb.warning,d.active?'sensors':'device');
     if(sensor?.warning && (sensor.source==='demo' || d===general))
       add(1,'signal',sensor.source==='demo'?'Simulación en pausa':'Revisar peso',sensor.warning,'sensors');
     for(const tray of d.trays) {

@@ -122,6 +122,20 @@ const Easyco = (() => {
       'Se necesita un peso entero en gramos por bandeja.');
   }
 
+  // The door controller reports contacts. Only the server can authorize a basket.
+  function doorSample(sensor,data) {
+    assert(data.protocol==='easyco-1' && data.channel===sensor.run &&
+      ['open','closed'].includes(data.door) && typeof data.locked==='boolean' &&
+      ['ready','offline'].includes(data.reader),'Señal de controlador no válida para este pesaje.');
+    const {door,locked,reader}=data;
+    Object.assign(sensor.guard,{door,locked,reader});
+    if(reader==='offline') return 'Lector sin servicio. Comprueba el equipo.';
+    if(door==='open' && locked) return 'Señales incompatibles de puerta y pestillo.';
+    if(sensor.guard.stage==='baseline' && (door!=='closed' || !locked))
+      return 'Para empezar, cierra la puerta y comprueba el pestillo.';
+    return '';
+  }
+
   function weigh(store,data,now) {
     const s=store.session, sensor=s?.sensor;
     const {run,seq,grams}=data;
@@ -132,8 +146,11 @@ const Easyco = (() => {
     const shelves=channels(store,sensor.source);
     checkFrame(shelves,grams);
     const cart={};
-    let warning='';
+    const guard=sensor.guard;
+    assert(guard || data.protocol!=='easyco-1','Selecciona Controlador con puerta para este equipo.');
+    let warning=guard?doorSample(sensor,data):'';
     for(const {id,stock,unit} of shelves) {
+      if(warning) break;
       const remaining=Math.round(grams[id]/unit);
       if(remaining>stock || Math.abs(grams[id]-remaining*unit)>unit*0.1) {
         warning='Revisa el peso de la bandeja '+id+'.';
@@ -144,6 +161,16 @@ const Easyco = (() => {
     const items=lines(store,cart);
     if (!warning && total(items)>hold) warning='Superas los 30 € de reserva. Devuelve algún producto.';
     if (!warning && !sensor.ready && items.length) warning='Comprueba el stock inicial antes de retirar productos.';
+    if(!warning && guard && ['baseline','ready'].includes(guard.stage) && guard.door==='closed' &&
+      JSON.stringify(cart)!==JSON.stringify(s.cart)) warning='Cambio de peso sin apertura registrada.';
+    if(!warning && guard) {
+      if(guard.stage==='baseline') guard.stage='ready';
+      else if(guard.door==='open') guard.stage='open';
+      else if(['open','closing'].includes(guard.stage)) {
+        guard.stage=guard.locked?'sealed':'closing';
+        sensor.closed=guard.locked;
+      }
+    }
     // Reject the whole frame on ambiguity. Record the warning so checkout stays locked.
     Object.assign(sensor,{seq,grams,at:now,warning});
     if(s.device) {
@@ -153,6 +180,17 @@ const Easyco = (() => {
     if(!warning) {
       s.cart=cart;
       sensor.ready=true;
+    }
+  }
+
+  function reopen(sensor,now) {
+    sensor.closed=false;
+    sensor.at=0;
+    if(sensor.guard) {
+      sensor.guard={stage:'baseline'};
+      sensor.armedAt=now;
+      sensor.run=crypto.randomUUID();
+      sensor.seq=0;
     }
   }
 
@@ -194,7 +232,10 @@ const Easyco = (() => {
         assert(s?.phase==='shopping' && !s.sensor && !lines(store).length,'Se necesita una cesta vacía.');
         assert(['demo','usb'].includes(data.source) && channels(store,data.source).length,
           'Configura el peso por unidad en Inventario.');
+        if(data.guarded) assert(data.source==='usb' && s.device && s.payment?.reference &&
+          ['local','stripe_test'].includes(s.payment.mode),'Se necesita una nevera con reserva de prueba confirmada.');
         s.sensor={source:data.source,armedAt:now,run:crypto.randomUUID(),seq:0,ready:false,closed:false};
+        if(data.guarded) s.sensor.guard={stage:'baseline'};
         break;
       }
       case 'weigh':
@@ -202,7 +243,7 @@ const Easyco = (() => {
         break;
       case 'seal': {
         const sensor=s?.sensor;
-        assert(s?.phase==='shopping' && sensor?.source==='usb' && sensor.run===data.run &&
+        assert(s?.phase==='shopping' && sensor?.source==='usb' && !sensor.guard && sensor.run===data.run &&
           !sensor.closed && sensor.ready && !sensor.warning && sensor.at>0 && now-sensor.at<15000 && lines(store).length,
           'Espera una lectura válida y reciente con productos.');
         sensor.closed=true;
@@ -228,7 +269,7 @@ const Easyco = (() => {
       case 'back':
         assert(s?.phase === 'review', 'Revisión no disponible.');
         s.phase = 'shopping';
-        if(s.sensor) {s.sensor.closed=false; s.sensor.at=0;}
+        if(s.sensor) reopen(s.sensor,now);
         break;
       case 'issue':
         assert(s?.phase === 'review', 'Revisa la cesta primero.');
@@ -240,7 +281,7 @@ const Easyco = (() => {
         const issue = store.issues.find(i => i.id === data.id && i.open && (i.device??null)===(s?.device??null));
         assert(issue && s?.phase === 'paused', 'La incidencia ya no está abierta.');
         issue.open = false;
-        if(s.sensor) {s.sensor.closed=false; s.sensor.at=0;}
+        if(s.sensor) reopen(s.sensor,now);
         s.phase = 'shopping';
         break;
       }

@@ -1,6 +1,17 @@
-# Easyco · 1.0
+# Easyco · 1.1
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Banco de pruebas y controlador con puerta
+
+Desde el panel de administración, entra en **Hardware** (`/#hardware`). Puedes usar la nevera de ejemplo o una copia local de una nevera del hotel. La simulación se ejecuta en memoria y deja intactos el inventario, las ventas y la pasarela de pago.
+
+1. Pulsa **Simular rechazo** y verifica que la puerta sigue cerrada. Después elige **Aprobar tarjeta de prueba** y **Simular apertura**.
+2. En la nevera de ejemplo retira un agua y un sándwich. Devuelve el agua y retírala de nuevo. La cesta debe pasar de 9 € a 6,50 € y volver a 9 €.
+3. Prueba el fallo del lector y restablece la lectura. Cierra la puerta y comprueba que la revisión permanece bloqueada hasta **Confirmar bloqueo**.
+4. Revisa y confirma la cesta. El resultado simulado es una compra de 9 € y la liberación de los 21 € restantes.
+
+Para ensayar con un controlador USB, abre **Neveras → Sensores**, inicia una reserva de prueba y selecciona **Controlador con puerta**. Este recorrido usa una sesión del piloto y puede modificar existencias de prueba. Utiliza una nevera de ensayo. La [guía técnica](hardware/README.md) incluye el protocolo, las instrucciones de calibración y un programa de referencia para ESP32 con una bandeja.
 
 ## Suscripciones comerciales de prueba
 
@@ -81,7 +92,7 @@ Ejemplo del modo general sin nevera asignada para 22 aguas de 520 g y 8 sándwic
 
 El controlador debe estabilizar las medidas. El servidor admite una desviación de hasta el 10 % del peso de una unidad por bandeja. Si el peso es ambiguo, supera el stock o la cesta rebasa 30 €, se mantiene la última cesta válida y se bloquea la revisión. El pago requiere una lectura válida, el cierre del pesaje y la confirmación del cliente. El campo opcional `closed` indica el cierre de puerta. También puedes pulsar **Cerrar pesaje** dentro de los 15 segundos siguientes a una lectura válida. Si vuelves a abrir la cesta, reconecta el controlador y envía una nueva lectura. Antes de cancelar, devuelve los productos físicos.
 
-El prototipo utiliza la sesión del administrador para transmitir lecturas. Requiere un controlador que implemente este formato. No incluye firmware, reconocimiento visual, lectores autenticados individualmente ni identificación de productos colocados en otra bandeja. Cada equipo atiende a un comprador a la vez. La conexión física queda pendiente de validación.
+El prototipo utiliza la sesión del administrador para transmitir lecturas. Requiere un controlador que implemente este formato. El firmware de referencia usa el modo con puerta. Quedan fuera el reconocimiento visual, la autenticación individual de lectores y la identificación de productos colocados en otra bandeja. Cada equipo atiende a un comprador a la vez. La conexión física queda pendiente de validación.
 
 ## Pagos de prueba
 

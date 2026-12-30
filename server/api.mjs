@@ -303,7 +303,7 @@ async function terminal(db,me,body) {
   return terminalView(row,id,state,me,key,null,null,device);
 }
 
-// Persist a reservation before contacting Stripe. All writers compare the nonce
+// Persist a reservation before contacting an external provider. All writers compare the nonce
 // as well as the version, including writers that read before this reservation.
 async function reserve(db, me, row, id, state, job,device) {
   const result=await db.sql(`UPDATE hotels AS h SET state=?,nonce=?
@@ -328,7 +328,7 @@ class WriteConflict extends Error {}
 
 // D1 commits one versioned hotel document with its immutable events. Reapply a
 // conflicting write to fresh stock and receipt numbers. Never repeat a gateway
-// request in this loop, even if another device committed while Stripe replied.
+// request in this loop, even if another device committed while the provider replied.
 async function command(db,me,body,key=null,resume=null) {
   const attempt={resume,payment:null,reconciling:!!resume};
   for(let n=0;n<8;n++) {
@@ -420,10 +420,10 @@ async function applyCommand(db,me,body,key,attempt) {
     };
     requireThat(Payments.validProfile(job.profile),'Tarjeta de prueba desconocida.');
     requireThat(job.mode!=='blocked','Configuración de pruebas no válida.',503);
-    if (job.mode==='stripe_test' && !pending) await reserve(db,me,row,id,previous,job,device);
+    if (Payments.external(job.mode) && !pending) await reserve(db,me,row,id,previous,job,device);
     try {
       payment=attempt.payment || await Payments.execute({...job,retry:!!pending},db.secret,db.transport);
-      if(job.mode==='stripe_test') {
+      if(Payments.external(job.mode)) {
         attempt.device=device;
         attempt.resume=job.id;
         attempt.payment=payment;
