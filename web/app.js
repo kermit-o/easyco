@@ -6,7 +6,7 @@ const time = date => fmt(date,{hour:'2-digit',minute:'2-digit'});
 const ref = id => '#EC-'+String(id).padStart(4,'0');
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let hotels = ['Hotel Central · Bruselas','Hotel Norte · Amberes'];
-const pages = {home:'Resumen',operations:'Operaciones',sales:'Ventas',stock:'Inventario',planning:'Reposición',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',devices:'Neveras',company:'Mi empresa',payments:'Pagos de prueba'};
+const pages = {home:'Resumen',operations:'Operaciones',sales:'Ventas',stock:'Inventario',planning:'Reposición',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',devices:'Neveras',company:'Mi empresa',billing:'Suscripciones',payments:'Pagos de prueba'};
 const periods = {1:'Hoy',7:'Últimos 7 días',30:'Últimos 30 días'};
 const modal = $('dialog');
 let locationId = 0, page='home', days=7, limit=20, filter='', query='', timer;
@@ -76,12 +76,12 @@ function render() {
   const num = countOpen();
   const heading = page==='home' ? 'Resumen general' : page==='operations' ? 'Centro de operaciones' : page==='planning' ? 'Inventario inteligente' : pages[page]+
     (hosted && page==='demo' && deviceFocus?' · '+checkoutName(deviceFocus):'');
-  const content = {home:overview,operations:operationsView,sales:salesView,stock:inventory,planning:planningView,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,payments:paymentsView};
+  const content = {home:overview,operations:operationsView,sales:salesView,stock:inventory,planning:planningView,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,billing:billingView,payments:paymentsView};
   const nav = (id) => button('go',pages[id]+(id==='issues'&&num?`<b class="count">${num}</b>`:''),id,page===id?'active':'',id);
   $('#shell').innerHTML = `
     <aside><div class="brand"><img src="logo.svg" alt="" width="34">easyco</div>
       <nav><small>Gestión</small>${['home',...(hosted?['operations']:[]),'sales','stock',...(hosted?['planning','devices']:[]),'issues',...(hosted?['payments']:[])].map(nav).join('')}
-        <small>Herramientas</small>${hosted?`<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Terminal</a>`:''}${hosted&&manager()?nav('sensors'):''}${nav('demo')}${hosted?nav('company'):''}
+        <small>Herramientas</small>${hosted?`<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Terminal</a>`:''}${hosted&&manager()?nav('sensors'):''}${nav('demo')}${hosted?nav('company'):''}${hosted&&manager()?nav('billing'):''}
       </nav>
       <div class="bottom">${button('help','Guía rápida','help','plain')}
         <div class="profile"><b>${manager()?'AD':'OP'}</b><div>${manager()?'Administrador':'Operador'}<span>${hosted?esc(selected().company):'Cuenta demo'}</span></div></div>
@@ -257,7 +257,8 @@ function receipt(sale) {
 }
 
 function go(id) {
-  page=id;
+  page=id==='billing'&&!manager()?'company':id;
+  if(page==='billing') billingData=null;
   planExample=false;
   planLocation='';
   opsExample=false;
@@ -268,6 +269,7 @@ function go(id) {
   modal.close();
   render();
   if(page==='operations' && !waiting) refresh();
+  if(page==='billing') loadBilling();
   window.scrollTo(0,0);
 }
 
@@ -275,6 +277,7 @@ document.addEventListener('click',async e=>{
   const btn=e.target.closest('[data-action]');
   if(!btn) return;
   const {action,id}=btn.dataset;
+  if(action.startsWith('bill')) return billingClick(action,id);
   switch(action) {
     case 'planExample': planExample=!planExample; planLocation=''; render(); break;
     case 'planHelp': planningHelp(); break;
@@ -345,6 +348,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('submit',async e=>{
   e.preventDefault();
   const data=Object.fromEntries(new FormData(e.target));
+  if(e.target.id==='billForm') return submitBilling(e.target,data);
   if(e.target.id==='moveStock') return confirmMove(e.target);
   if(e.target.id==='deviceForm') return saveDevice(e.target);
   if(e.target.id==='companyForm') return manageCompany(e.target.dataset.operation,data);
@@ -375,7 +379,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open');});
 if (hosted) {
-  openHotel(sensorQuery.get('hotel'),location.hash==='#reposicion'?'planning':location.hash==='#operaciones'?'operations':location.hash==='#neveras'?'devices':location.hash.startsWith('#sensores')?'sensors':'home');
+  openHotel(sensorQuery.get('hotel'),location.hash==='#suscripciones'?'billing':location.hash==='#reposicion'?'planning':location.hash==='#operaciones'?'operations':location.hash==='#neveras'?'devices':location.hash.startsWith('#sensores')?'sensors':'home');
   setInterval(()=>{if(['devices','payments'].includes(page)||page==='sensors' && !sensorBusy()) refresh();},3000);
   setInterval(()=>{
     if(page!=='operations'||document.hidden||opsExample||!directory) return;

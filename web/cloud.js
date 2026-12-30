@@ -6,7 +6,7 @@ const selected = () => directory.hotels[locationId];
 const manager = () => !hosted || selected().owner===directory.me.id;
 
 async function request(path, data) {
-  const options = {cache:'no-store',signal:AbortSignal.timeout(15000)};
+  const options = {cache:'no-store',signal:AbortSignal.timeout(path==='billing'?26000:15000)};
   if (data) Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const res = await fetch('/api/'+path,options);
   const result = await res.json();
@@ -65,7 +65,7 @@ async function openHotel(id, nextPage=page, list=null) {
 }
 
 async function refresh() {
-  if (!directory || polling || waiting || modal.open || document.hidden || page==='company' ||
+  if (!directory || polling || waiting || modal.open || document.hidden || page==='company' || page==='billing' ||
       document.activeElement?.matches('input,select,textarea')) return;
   const token=++generation;
   const hotel=selected();

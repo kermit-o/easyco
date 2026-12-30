@@ -1,3 +1,4 @@
+import Billing from './billing.mjs';
 import Payments from './payments.mjs';
 import Easyco from '../web/store.js';
 
@@ -503,6 +504,11 @@ export async function api(request, env) {
     requireThat(body && typeof body==='object','Datos no válidos.');
     const me = await account(db,principal,url.pathname==='/api/open' || (url.pathname==='/api/terminal' && body.action==='open'));
     switch (url.pathname) {
+      case '/api/billing': {
+        const scope=await hotel(db,me,textField(body.hotel,36));
+        requireThat(scope.owner===me.id,'Solo el administrador puede gestionar suscripciones.',403);
+        return json(await Billing.run(db,me.id,body));
+      }
       case '/api/usb': return await linkStatus(db,me,body);
       case '/api/terminal': return await terminal(db,me,body);
       case '/api/open': return json(await directory(db,me));
@@ -512,7 +518,7 @@ export async function api(request, env) {
       default: throw new Problem(404,'Ruta desconocida.');
     }
   } catch (e) {
-    if (e instanceof Problem) return json({error:e.message},e.status);
+    if (e instanceof Problem || e instanceof Billing.Failure) return json({error:e.message},e.status);
     console.error('Easyco API error',e.name);
     return json({error:'No se pudo completar la operación. Actualiza el panel.'},500);
   }

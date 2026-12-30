@@ -1,6 +1,19 @@
-# Easyco · 0.9
+# Easyco · 1.0
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Suscripciones comerciales de prueba
+
+Abre **Suscripciones** o entra en `/#suscripciones` desde un establecimiento propio. Cada administrador gestiona sus fichas comerciales en todos sus establecimientos. La cantidad de neveras contratadas se introduce manualmente. Registrar una ficha no crea usuarios, no da acceso a un hotel y no cambia los pagos de los huéspedes. Las tarifas mensuales de ejemplo por nevera son 29 € para Esencial, 49 € para Plus y 79 € para Pro. Por ahora los planes solo cambian la tarifa.
+
+1. Elige un plan, indica una empresa ficticia y guarda el borrador. El servidor valida la tarifa y la cantidad. El borrador queda fuera de las previsiones de ingresos.
+2. Pulsa **Activar prueba**. La opción predeterminada es **Simulación en Easyco**. Se crea la primera factura y se calculan los períodos mensuales en UTC. Al volver a consultar el panel, el servidor genera los meses vencidos. **Avanzar un mes** permite ensayar la siguiente renovación sin esperar.
+3. En **Cambiar cuota**, pasa de tres a cuatro neveras Plus. La cuota pasa de 147 € a 196 € en el siguiente período, sin prorrateo. Puedes imprimir las últimas 12 facturas de prueba. Carecen de validez fiscal.
+4. **Cancelar renovación** programa el fin para el cierre del período y excluye la cuota de los ingresos previstos. **Mantener renovación** revierte la baja antes del vencimiento.
+
+Cuando el servidor dispone de una clave de prueba, el alta permite elegir **Stripe Test**. Solo al confirmar esa opción se intenta crear un cliente anónimo, un producto y una suscripción mensual con una tarjeta de prueba. No se envían nombres ni correos a Stripe. **Sincronizar** consulta el estado y las facturas de esa suscripción. No hay webhooks y la previsión utiliza el último estado consultado. Ante una respuesta incierta, **Comprobar operación** reutiliza la misma solicitud durante un máximo de 23 horas. Después se necesita revisión manual en Stripe Test. No se admiten pagos en producción.
+
+Los registros de `POST /api/billing` se guardan mediante `drizzle/0004_subscriptions.sql`. Las escrituras comprueban el propietario y la revisión de la ficha. Las pruebas en `test/billing.test.mjs` usan una base temporal y respuestas simuladas del proveedor. Para la integración se utilizan las rutas de [alta](https://docs.stripe.com/api/subscriptions/create), [modificación](https://docs.stripe.com/api/subscriptions/update) y [facturas](https://docs.stripe.com/api/invoices/list).
 
 ## Inventario inteligente
 

@@ -1,4 +1,5 @@
 const paths = {
+  billing:'M3 6h18v13H3z M3 10h18 M6 15h4 M15 15h3',
   planning:'M3 4v16h18 M6 14l5-5 4 3 6-7 M16 5h5v5',
   operations:'M2 12h5l3-8 4 16 3-8h5 M3 6V3h4 M21 18v3h-4',
   devices:'M5 3h14v18H5z M5 10h14 M8 6v1 M8 13v3 M7 21v1 M17 21v1',

@@ -331,3 +331,33 @@ dialog:has(#deviceForm){width:min(630px,96%)}
 .planNotice{font-size:.875rem;border-radius:10px;padding:12px}
 @media(max-width:940px){.planGrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.planning .select{width:100%;max-width:none}.planning select{flex:1}.planGrid .spread{align-items:flex-start}.planLine .spread>.row{flex:1 1 165px}}
+
+.billing{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.billing .spread,.billActions{flex-wrap:wrap}
+.billSummary,.billPlans,.billGrid{display:grid;gap:var(--gap);margin:14px 0 24px}
+.billSummary,.billPlans{grid-template-columns:repeat(3,minmax(0,1fr))}
+.billSummary{background:linear-gradient(112deg,#302890,#5449ea);color:#fff;padding:26px;border:0}
+.billSummary small{color:#e1e0ff}
+.billSummary span,.billPlans span{font-size:.92rem;font-weight:500}
+.billSummary strong,.billPlans strong{display:block;font-size:1.75rem;letter-spacing:-.7px;margin:6px 0}
+.billPlans strong{font-size:1.38rem}
+.billPlans article{padding:16px 21px}
+.billPlans .link{font-size:.875rem}
+.billGrid{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:start}
+.billGrid h2{margin-bottom:8px}
+.billGrid article>small{margin-top:8px}
+.billPick{width:100%;margin:8px 0;text-align:left;padding:13px;font-size:.95rem}
+.billPick[aria-pressed=true]{border-color:#afaafd;background:#f3f2ff;color:#3731b1}
+.billPick b{white-space:nowrap}
+.billActions{margin:18px 0 25px}
+.billInvoice{border-top:1px solid var(--border);padding:12px 0;font-size:.9375rem}
+@media(max-width:940px){.billGrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){
+ .billSummary,.billPlans{grid-template-columns:minmax(0,1fr);gap:10px}
+ .billSummary{padding:18px}
+ .billSummary>div,.billPlans article{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+ .billSummary small{width:100%}
+ .billSummary strong,.billPlans strong{font-size:1.18rem;margin:0}
+ .billPlans article{padding:12px}
+ .billPlans span{min-width:60px}
+}
