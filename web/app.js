@@ -6,7 +6,7 @@ const time = date => fmt(date,{hour:'2-digit',minute:'2-digit'});
 const ref = id => '#EC-'+String(id).padStart(4,'0');
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let hotels = ['Hotel Central · Bruselas','Hotel Norte · Amberes'];
-const pages = {home:'Resumen',sales:'Ventas',stock:'Inventario',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',devices:'Neveras',company:'Mi empresa',payments:'Pagos de prueba'};
+const pages = {home:'Resumen',operations:'Operaciones',sales:'Ventas',stock:'Inventario',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',devices:'Neveras',company:'Mi empresa',payments:'Pagos de prueba'};
 const periods = {1:'Hoy',7:'Últimos 7 días',30:'Últimos 30 días'};
 const modal = $('dialog');
 let locationId = 0, page='home', days=7, limit=20, filter='', query='', timer;
@@ -74,13 +74,13 @@ function render() {
     store.session.phase==='shopping' && !store.pending) page='sensors';
   if(page==='sensors' && store.session?.phase==='review' && !store.session.terminal) page='demo';
   const num = countOpen();
-  const heading = page==='home' ? 'Resumen general' : pages[page]+
+  const heading = page==='home' ? 'Resumen general' : page==='operations' ? 'Centro de operaciones' : pages[page]+
     (hosted && page==='demo' && deviceFocus?' · '+checkoutName(deviceFocus):'');
-  const content = {home:overview,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,payments:paymentsView};
+  const content = {home:overview,operations:operationsView,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,payments:paymentsView};
   const nav = (id) => button('go',pages[id]+(id==='issues'&&num?`<b class="count">${num}</b>`:''),id,page===id?'active':'',id);
   $('#shell').innerHTML = `
     <aside><div class="brand"><img src="logo.svg" alt="" width="34">easyco</div>
-      <nav><small>Gestión</small>${['home','sales','stock',...(hosted?['devices']:[]),'issues',...(hosted?['payments']:[])].map(nav).join('')}
+      <nav><small>Gestión</small>${['home',...(hosted?['operations']:[]),'sales','stock',...(hosted?['devices']:[]),'issues',...(hosted?['payments']:[])].map(nav).join('')}
         <small>Herramientas</small>${hosted?`<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Terminal</a>`:''}${hosted&&manager()?nav('sensors'):''}${nav('demo')}${hosted?nav('company'):''}
       </nav>
       <div class="bottom">${button('help','Guía rápida','help','plain')}
@@ -257,11 +257,14 @@ function receipt(sale) {
 
 function go(id) {
   page=id;
+  opsExample=false;
+  opsFilter='all';
   limit=20;
   filter=query='';
   document.body.classList.remove('open');
   modal.close();
   render();
+  if(page==='operations' && !waiting) refresh();
   window.scrollTo(0,0);
 }
 
@@ -270,6 +273,16 @@ document.addEventListener('click',async e=>{
   if(!btn) return;
   const {action,id}=btn.dataset;
   switch(action) {
+    case 'syncOps': return refresh();
+    case 'opsFilter': opsFilter=id; render(); break;
+    case 'opsDetail': opsDetail(id); break;
+    case 'opsTarget': opsTarget(id); break;
+    case 'opsExample':
+      opsExample=!opsExample;
+      opsFilter='all';
+      render();
+      if(!opsExample) refresh();
+      break;
     case 'checkDevice': return checkUSB(id);
     case 'editDevice': editDevice(id); break;
     case 'pauseDevice': await commit('pauseDevice',{id,paused:!Easyco.fridge(store,id).paused}); break;
@@ -343,6 +356,7 @@ document.addEventListener('change',e=>{
     if(hosted) return openHotel(directory.hotels[+value].id,page);
     locationId=+value;loadHotel();go(page);
   }
+  if(id==='opsPeriod'){opsPeriod=+value;render();}
   if(id==='days'){days=+value;limit=20;render();}
   if(id==='filter'){filter=value;render();}
 });
@@ -351,9 +365,15 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open');});
 if (hosted) {
-  openHotel(sensorQuery.get('hotel'),location.hash==='#neveras'?'devices':location.hash.startsWith('#sensores')?'sensors':'home');
+  openHotel(sensorQuery.get('hotel'),location.hash==='#operaciones'?'operations':location.hash==='#neveras'?'devices':location.hash.startsWith('#sensores')?'sensors':'home');
   setInterval(()=>{if(['devices','payments'].includes(page)||page==='sensors' && !sensorBusy()) refresh();},3000);
-  setInterval(refresh,15000);
+  setInterval(()=>{
+    if(page!=='operations'||document.hidden||opsExample||!directory) return;
+    const sync=$('#opsSync');
+    if(sync) sync.innerHTML=feedLabel();
+    refresh();
+  },3000);
+  setInterval(()=>{if(page!=='operations') refresh();},15000);
   document.addEventListener('visibilitychange',refresh);
 } else {
   loadHotel();

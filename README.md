@@ -1,6 +1,16 @@
-# Easyco · 0.7
+# Easyco · 0.8
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Centro de operaciones
+
+Abre **Operaciones** en la aplicación web o entra en `/#operaciones`. El panel consulta el hotel seleccionado cada 3 segundos cuando está visible, sin cuadros de diálogo ni ediciones en curso. Si pierde la conexión, muestra la hora de la última actualización. **Ver ejemplo** presenta tres neveras ficticias sin guardar cambios. Pulsa **Volver a mis datos** para recuperar el panel del hotel.
+
+- Las compras activas y los avisos reflejan el estado actual. **Urgentes** incluye incidencias abiertas, pagos pendientes y problemas de conexión. **Stock** muestra las bandejas activas con 3 unidades o menos, incluidas las agotadas.
+- Elige hoy, los últimos 7 días o los últimos 30 días según el calendario local del navegador. Las ventas se agrupan por identificador de nevera y el terminal general aparece por separado. Solo se suman recibos confirmados del piloto. Se excluyen reservas, cestas abiertas y datos históricos de ejemplo. **Ver detalle** permite consultar cada recibo.
+- Durante una compra con pesaje USB, mantén abierta la pestaña de sensores de cada nevera. Informa del puerto cada 10 segundos aunque el peso no cambie. **Sin señal** indica al menos 35 segundos sin comunicación y puede deberse a una pestaña suspendida. **USB desconectado** requiere un evento de desconexión del navegador. **Lectura interrumpida** indica que terminó la lectura sin ese evento. Fuera de una sesión USB activa no se supervisa la conexión física.
+
+La migración `drizzle/0003_usb_presence.sql` guarda la última señal por hotel y nevera. El administrador la envía a `POST /api/usb` durante el pesaje. El personal con acceso al hotel puede consultar el estado en `GET /api/state?hotel=…&ops=1`. Las señales no modifican la versión de las compras.
 
 ## Compras simultáneas
 

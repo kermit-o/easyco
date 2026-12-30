@@ -190,7 +190,7 @@ const Easyco = (() => {
         assert(s?.phase==='shopping' && !s.sensor && !lines(store).length,'Se necesita una cesta vacía.');
         assert(['demo','usb'].includes(data.source) && channels(store,data.source).length,
           'Configura el peso por unidad en Inventario.');
-        s.sensor={source:data.source,run:crypto.randomUUID(),seq:0,ready:false,closed:false};
+        s.sensor={source:data.source,armedAt:now,run:crypto.randomUUID(),seq:0,ready:false,closed:false};
         break;
       }
       case 'weigh':

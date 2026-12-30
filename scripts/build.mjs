@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync,mkdirSync,existsSync,copyFileSync} from 'node
 
 const read = file=>readFileSync(file,'utf8');
 const assets = {};
-for (const file of ['index.html','terminal.html','terminal.js','terminal.css','basket.svg','languages.js','app.js','devices.js','sensors.js','cloud.js','store.js','visuals.js','style.css','logo.svg']) {
+for (const file of ['index.html','terminal.html','terminal.js','terminal.css','basket.svg','languages.js','app.js','operations.js','devices.js','sensors.js','cloud.js','store.js','visuals.js','style.css','logo.svg']) {
   const mime = {html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml'};
   assets['/'+file] = [mime[file.split('.').at(-1)],read('web/'+file)];
 }

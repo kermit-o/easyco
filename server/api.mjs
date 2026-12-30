@@ -149,10 +149,60 @@ function boundElsewhere(state,key,device) {
     (c.session?.terminal===key || c.pending?.key===key));
 }
 
-async function snapshot(db, me, id, knownVersion) {
+// Presence lives outside the checkout document. A heartbeat must never invalidate
+// an in-flight payment or a scale reading. Only the current USB run can report.
+function usbRun(state,device) {
+  const checkout=state.checkouts[device];
+  const session=checkout?.session;
+  const sensor=session?.sensor;
+  if(session?.phase==='shopping' && !checkout.pending && session.device===device &&
+      sensor?.source==='usb' && !sensor.closed) return sensor.run;
+}
+
+async function linkStatus(db,me,body) {
+  const id=textField(body.hotel,36);
+  const device=textField(body.device,36);
+  const connection=textField(body.connection,36);
+  const {run,event}=body;
+  const row=await hotel(db,me,id);
+  requireThat(row.owner===me.id,'Solo el administrador puede comunicar el estado USB.',403);
+  requireThat(/^[a-f0-9-]{36}$/.test(connection) &&
+    ['open','beat','interrupted','disconnected'].includes(event),'Señal USB no válida.');
+  requireThat(typeof run==='string' && usbRun(hotelState(row),device)===run,
+    'El pesaje ya no está activo.',409);
+  const status=event==='beat'?'open':event;
+  const now=Date.now();
+  // A reconnect replaces the previous connection. Delayed events from the
+  // old reader can neither close the new one nor revive a disconnected port.
+  const path='$.checkouts."'+device+'".session.sensor.run';
+  const result=event==='open'
+    ? await db.sql(`INSERT INTO usb_presence(hotel,device,run,connection,status,seen)
+        SELECT id,?,?,?,?,? FROM hotels WHERE id=? AND owner=? AND json_extract(state,?)=?
+        ON CONFLICT(hotel,device) DO UPDATE SET run=excluded.run,connection=excluded.connection,
+          status=excluded.status,seen=excluded.seen`,
+        device,run,connection,status,now,id,me.id,path,run).run()
+    : await db.sql(`UPDATE usb_presence SET status=?,seen=?
+        WHERE hotel=? AND device=? AND run=? AND connection=? AND status='open'
+        AND EXISTS(SELECT 1 FROM hotels WHERE id=? AND owner=? AND json_extract(state,?)=?)`,
+        status,now,id,device,run,connection,id,me.id,path,run).run();
+  requireThat(result.meta.changes===1,'La conexión USB ha cambiado.',409);
+  return json({ok:true});
+}
+
+async function monitorSnapshot(db,id,state) {
+  const [rows]=await db.batch([db.sql('SELECT device,run,status,seen FROM usb_presence WHERE hotel=?',id)]);
+  const links={};
+  for(const row of rows.results) {
+    if(usbRun(state,row.device)===row.run) links[row.device]={status:row.status,seen:row.seen};
+  }
+  return {now:Date.now(),links};
+}
+
+async function snapshot(db, me, id, knownVersion, operations=false) {
   const row = await hotel(db,me,id);
   const state=hotelState(row);
-  if (!activeCheckouts(state).some(([,c])=>c.pending) && String(row.version) === knownVersion) return json({unchanged:true});
+  const monitor=operations?await monitorSnapshot(db,id,state):undefined;
+  if (!activeCheckouts(state).some(([,c])=>c.pending) && String(row.version) === knownVersion) return json({unchanged:true,monitor});
   // Pin the history to the state version even when a new sale races this read.
   const [sales,activity,payments] = await db.batch([
     db.sql(`SELECT receipt FROM events WHERE hotel=? AND version<=? AND receipt IS NOT NULL
@@ -162,7 +212,7 @@ async function snapshot(db, me, id, knownVersion) {
     db.sql(`SELECT version,occurred_at AS at,mode,reference,outcome,reason,held,captured,released,sale,device
             FROM payment_events WHERE hotel=? AND version<=? ORDER BY version DESC LIMIT 100`,id,row.version)
   ]);
-  return json({mode:db.mode,payments:payments.results,version:row.version,state:staffState(state),
+  return json({monitor,mode:db.mode,payments:payments.results,version:row.version,state:staffState(state),
     sales:sales.results.map(r=>JSON.parse(r.receipt)),activity:activity.results});
 }
 
@@ -433,7 +483,7 @@ export async function api(request, env) {
     };
     if (request.method==='GET' && url.pathname==='/api/state') {
       return await snapshot(db,await account(db,principal,false),
-        textField(url.searchParams.get('hotel'),36),url.searchParams.get('version'));
+        textField(url.searchParams.get('hotel'),36),url.searchParams.get('version'),url.searchParams.get('ops')==='1');
     }
     requireThat(request.method==='POST','Método no admitido.',405);
     requireThat(request.headers.get('origin')===url.origin
@@ -446,6 +496,7 @@ export async function api(request, env) {
     requireThat(body && typeof body==='object','Datos no válidos.');
     const me = await account(db,principal,url.pathname==='/api/open' || (url.pathname==='/api/terminal' && body.action==='open'));
     switch (url.pathname) {
+      case '/api/usb': return await linkStatus(db,me,body);
       case '/api/terminal': return await terminal(db,me,body);
       case '/api/open': return json(await directory(db,me));
       case '/api/reconcile': return await reconcile(db,me,body);

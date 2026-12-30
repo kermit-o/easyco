@@ -132,10 +132,42 @@ async function sensorAction(action,id) {
   }
 }
 
+// Report the reader's presence even when the shelf weight stays constant.
+// Send events in order, and stop the timer as soon as the reader is released.
+function monitorPort(port,hotel,device,run) {
+  if(!device) return ()=>{};
+  const connection=crypto.randomUUID();
+  let registered=false,ended=false,writing=false,disconnected=false;
+  const send=async event=>{
+    await request('usb',{hotel,device,run,connection,event});
+    registered=true;
+  };
+  const lost=()=>{disconnected=true;};
+  port.addEventListener('disconnect',lost);
+  let current;
+  function heartbeat() {
+    if(writing || ended) return;
+    writing=true;
+    current=send(registered?'beat':'open').catch(e=>{
+      if(e.status===409 || e.status===403) ended=true;
+    }).finally(()=>{writing=false;});
+  }
+  heartbeat();
+  const interval=setInterval(heartbeat,10000);
+  return async()=>{
+    clearInterval(interval);
+    port.removeEventListener('disconnect',lost);
+    await current;
+    if(registered && !ended) {
+      await send(disconnected?'disconnected':'interrupted').catch(()=>{});
+    }
+  };
+}
+
 async function connectScale() {
   if(serialLink || !navigator.serial || page!=='sensors') return notify('Acceso al puerto serie no disponible.');
   const hotel=selected().id, initial=version;
-  let port,reader,link;
+  let port,reader,link,stopMonitor;
   try {
     port=await navigator.serial.requestPort();
     await port.open({baudRate:115200});
@@ -145,6 +177,7 @@ async function connectScale() {
     if(source!=='usb' || !activeRun(run)) return;
     reader=port.readable.getReader();
     serialLink=link={reader,run,initialSeq:store.session.sensor.seq};
+    stopMonitor=monitorPort(port,hotel,store.session.device,run);
     render();
     let buffer='';
     const decoder=new TextDecoder();
@@ -174,6 +207,7 @@ async function connectScale() {
   } catch(e) {
     if(e.name!=='NotFoundError') notify('Conexión interrumpida. Verifica el puerto y las lecturas.');
   } finally {
+    stopMonitor?.();
     if(serialLink===link) serialLink=null;
     reader?.releaseLock();
     if(port) await port.close().catch(()=>{});

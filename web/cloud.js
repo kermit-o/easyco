@@ -1,6 +1,6 @@
 // The file download uses the standalone simulator. HTTP always requires the API.
 const hosted = location.protocol !== 'file:';
-let historyDirty=false;
+let historyDirty=false, polling=false;
 let directory, version, records=[], gateway='local', activity=[], waiting=false, generation=0;
 const selected = () => directory.hotels[locationId];
 const manager = () => !hosted || selected().owner===directory.me.id;
@@ -46,7 +46,8 @@ async function openHotel(id, nextPage=page, list=null) {
     const next = list || await request('open',{});
     const index = Math.max(0,next.hotels.findIndex(h=>h.id===id));
     const hotel = next.hotels[index];
-    const result = await request('state?hotel='+hotel.id);
+    const result = await request('state?hotel='+hotel.id+(nextPage==='operations'?'&ops=1':''));
+    rememberFeed(hotel.id,result.monitor);
     if(directory && selected().id!==hotel.id) deviceFocus=null;
     directory=next;
     locationId=index;
@@ -64,21 +65,31 @@ async function openHotel(id, nextPage=page, list=null) {
 }
 
 async function refresh() {
-  if (!directory || waiting || modal.open || document.hidden || page==='company' ||
+  if (!directory || polling || waiting || modal.open || document.hidden || page==='company' ||
       document.activeElement?.matches('input,select,textarea')) return;
   const token=++generation;
   const hotel=selected();
+  const live=page==='operations';
+  polling=true;
   try {
-    const result=await request('state?hotel='+hotel.id+(historyDirty?'':'&version='+version));
-    if(token!==generation || modal.open || result.unchanged ||
-      document.activeElement?.matches('input,select,textarea')) return;
-    setSnapshot(hotel,result);
-    render();
+    const result=await request('state?hotel='+hotel.id+(historyDirty?'':'&version='+version)+(live?'&ops=1':''));
+    if(token!==generation || modal.open || document.activeElement?.matches('input,select,textarea')) return;
+    const previous=live && page==='operations' && !opsExample && result.unchanged?opsSignals():null;
+    rememberFeed(hotel.id,result.monitor);
+    if(!result.unchanged) {
+      setSnapshot(hotel,result);
+      render();
+    } else if(previous!==null && previous!==opsSignals()) render();
+    else if(live && $('#opsSync')) $('#opsSync').innerHTML=feedLabel();
   } catch(e) {
     if(token!==generation) return;
     if(e.status===403 || e.status===401) await openHotel(null,'home');
-    else alertUser(e);
-  }
+    else if(live && page==='operations') {
+      if(operationsFeed?.hotel===hotel.id) operationsFeed.failed=true;
+      else operationsFeed={hotel:hotel.id,failed:true};
+      if($('#opsSync')) $('#opsSync').innerHTML=feedLabel();
+    } else alertUser(e);
+  } finally {polling=false;}
 }
 
 async function sendCommand(action,data) {
