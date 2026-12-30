@@ -6,7 +6,7 @@ const time = date => fmt(date,{hour:'2-digit',minute:'2-digit'});
 const ref = id => '#EC-'+String(id).padStart(4,'0');
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let hotels = ['Hotel Central · Bruselas','Hotel Norte · Amberes'];
-const pages = {home:'Resumen',operations:'Operaciones',sales:'Ventas',stock:'Inventario',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',devices:'Neveras',company:'Mi empresa',payments:'Pagos de prueba'};
+const pages = {home:'Resumen',operations:'Operaciones',sales:'Ventas',stock:'Inventario',planning:'Reposición',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',devices:'Neveras',company:'Mi empresa',payments:'Pagos de prueba'};
 const periods = {1:'Hoy',7:'Últimos 7 días',30:'Últimos 30 días'};
 const modal = $('dialog');
 let locationId = 0, page='home', days=7, limit=20, filter='', query='', timer;
@@ -74,13 +74,13 @@ function render() {
     store.session.phase==='shopping' && !store.pending) page='sensors';
   if(page==='sensors' && store.session?.phase==='review' && !store.session.terminal) page='demo';
   const num = countOpen();
-  const heading = page==='home' ? 'Resumen general' : page==='operations' ? 'Centro de operaciones' : pages[page]+
+  const heading = page==='home' ? 'Resumen general' : page==='operations' ? 'Centro de operaciones' : page==='planning' ? 'Inventario inteligente' : pages[page]+
     (hosted && page==='demo' && deviceFocus?' · '+checkoutName(deviceFocus):'');
-  const content = {home:overview,operations:operationsView,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,payments:paymentsView};
+  const content = {home:overview,operations:operationsView,sales:salesView,stock:inventory,planning:planningView,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,payments:paymentsView};
   const nav = (id) => button('go',pages[id]+(id==='issues'&&num?`<b class="count">${num}</b>`:''),id,page===id?'active':'',id);
   $('#shell').innerHTML = `
     <aside><div class="brand"><img src="logo.svg" alt="" width="34">easyco</div>
-      <nav><small>Gestión</small>${['home',...(hosted?['operations']:[]),'sales','stock',...(hosted?['devices']:[]),'issues',...(hosted?['payments']:[])].map(nav).join('')}
+      <nav><small>Gestión</small>${['home',...(hosted?['operations']:[]),'sales','stock',...(hosted?['planning','devices']:[]),'issues',...(hosted?['payments']:[])].map(nav).join('')}
         <small>Herramientas</small>${hosted?`<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Terminal</a>`:''}${hosted&&manager()?nav('sensors'):''}${nav('demo')}${hosted?nav('company'):''}
       </nav>
       <div class="bottom">${button('help','Guía rápida','help','plain')}
@@ -163,7 +163,7 @@ function salesView() {
 }
 function inventory() {
   const low=store.products.filter(p=>p.stock<=3).length;
-  return `<article class="table"><div class="tools">
+  return `${hosted?'<div class="spread opsBar"><small>Consulta la cobertura de cada bandeja y el stock libre del hotel.</small>'+button('go','Plan de reposición','planning','link','planning')+'</div>':''}<article class="table"><div class="tools">
     <label class="row">${icon('search')}<input id="query" type="search" placeholder="Buscar producto" aria-label="Buscar producto" value="${esc(query)}"></label>
     ${select('filter',{'':'Todo el stock',low:'Stock bajo ('+low+')'},filter,'stock','Filtrar existencias')}</div>
     <div id="list">${productsTable()}</div></article>`;
@@ -172,7 +172,7 @@ function productsTable() {
   const list=store.products.filter(p=>(!filter||p.stock<=3)&&p.name.toLowerCase().includes(query.toLowerCase().trim()));
   return list.length?table(['Producto','Categoría','Precio','Stock','Estado','Acciones'],list.map(p=>`
     <tr><td><div class="row">${art(p.art)}<div><b>${esc(p.name)}</b><small>${esc(p.size)}</small></div></div></td>
-    <td>${p.category}</td><td>${money(p.price)}</td><td>${p.stock}${store.devices?.length?'<small>'+Easyco.freeStock(store,p)+' libres</small>':''}</td>
+    <td>${p.category}</td><td>${money(p.price)}${manager()?'<small>Coste · '+(p.cost==null?'Sin definir':money(p.cost))+'</small>':''}</td><td>${p.stock}${store.devices?.length?'<small>'+Easyco.freeStock(store,p)+' libres</small>':''}</td>
     <td><span class="badge ${p.stock<=3?'warn':''}">${p.stock===0?'Agotado':p.stock<=3?'Stock bajo':'Disponible'}</span></td>
     <td>${manager()?button('edit','Editar','edit','link',p.id):'Solo lectura'}</td></tr>`)):empty('No hay productos con estos filtros.');
 }
@@ -243,6 +243,7 @@ function edit(id) {
     <label>Formato<input name="size" required maxlength="20" placeholder="250 ml" value="${esc(p.size)}"></label>
     <label>Categoría<select name="category">${['Bebidas','Snacks','Comida','Otros'].map(c=>`<option ${c===p.category?'selected':''}>${c}</option>`).join('')}</select></label>
     <label>Precio (€)<input name="price" type="number" step=".01" min=".01" max="30" value="${p.price/100||''}" required></label>
+    <label>Coste unitario (€) · opcional<input name="cost" type="number" step=".01" min="0" max="9999.99" placeholder="Sin definir" value="${p.cost==null?'':p.cost/100}"></label>
     <label>Stock (unidades)<input name="stock" type="number" min="0" max="9999" value="${p.stock}" required></label>
     <label>Peso con envase (g) · opcional para USB<input name="grams" type="number" min="0" max="10000" placeholder="Sin sensor" value="${p.grams||''}"></label>
     <button class="primary">Guardar producto</button></form>`);
@@ -257,6 +258,8 @@ function receipt(sale) {
 
 function go(id) {
   page=id;
+  planExample=false;
+  planLocation='';
   opsExample=false;
   opsFilter='all';
   limit=20;
@@ -273,6 +276,9 @@ document.addEventListener('click',async e=>{
   if(!btn) return;
   const {action,id}=btn.dataset;
   switch(action) {
+    case 'planExample': planExample=!planExample; planLocation=''; render(); break;
+    case 'planHelp': planningHelp(); break;
+    case 'planMove': planMove(id); break;
     case 'syncOps': return refresh();
     case 'opsFilter': opsFilter=id; render(); break;
     case 'opsDetail': opsDetail(id); break;
@@ -339,13 +345,14 @@ document.addEventListener('click',async e=>{
 document.addEventListener('submit',async e=>{
   e.preventDefault();
   const data=Object.fromEntries(new FormData(e.target));
+  if(e.target.id==='moveStock') return confirmMove(e.target);
   if(e.target.id==='deviceForm') return saveDevice(e.target);
   if(e.target.id==='companyForm') return manageCompany(e.target.dataset.operation,data);
   if(e.target.id==='report') {
     if(await commit('issue',data)) notify('Incidencia registrada. Cobro en pausa.');
   } else {
-    if(await commit('save',{...data,id:+e.target.dataset.id,stock:+data.stock,grams:+data.grams,price:Math.round(+data.price*100)})) {
-      go('stock');
+    if(await commit('save',{...data,id:+e.target.dataset.id,stock:+data.stock,grams:+data.grams,cost:data.cost===''?null:Math.round(+data.cost*100),price:Math.round(+data.price*100)})) {
+      go(page==='planning'?'planning':'stock');
       notify('Producto guardado.');
     }
   }
@@ -356,6 +363,9 @@ document.addEventListener('change',e=>{
     if(hosted) return openHotel(directory.hotels[+value].id,page);
     locationId=+value;loadHotel();go(page);
   }
+  if(id==='planDays'){planDays=+value;render();}
+  if(id==='planHorizon'){planHorizon=+value;render();}
+  if(id==='planLocation'){planLocation=value;render();}
   if(id==='opsPeriod'){opsPeriod=+value;render();}
   if(id==='days'){days=+value;limit=20;render();}
   if(id==='filter'){filter=value;render();}
@@ -365,7 +375,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open');});
 if (hosted) {
-  openHotel(sensorQuery.get('hotel'),location.hash==='#operaciones'?'operations':location.hash==='#neveras'?'devices':location.hash.startsWith('#sensores')?'sensors':'home');
+  openHotel(sensorQuery.get('hotel'),location.hash==='#reposicion'?'planning':location.hash==='#operaciones'?'operations':location.hash==='#neveras'?'devices':location.hash.startsWith('#sensores')?'sensors':'home');
   setInterval(()=>{if(['devices','payments'].includes(page)||page==='sensors' && !sensorBusy()) refresh();},3000);
   setInterval(()=>{
     if(page!=='operations'||document.hidden||opsExample||!directory) return;

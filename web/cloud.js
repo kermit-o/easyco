@@ -79,7 +79,8 @@ async function refresh() {
     if(!result.unchanged) {
       setSnapshot(hotel,result);
       render();
-    } else if(previous!==null && previous!==opsSignals()) render();
+    } else if(page==='planning' && !planExample && Date.now()-planRendered>=60000) render();
+    else if(previous!==null && previous!==opsSignals()) render();
     else if(live && $('#opsSync')) $('#opsSync').innerHTML=feedLabel();
   } catch(e) {
     if(token!==generation) return;

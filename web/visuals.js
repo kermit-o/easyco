@@ -1,4 +1,5 @@
 const paths = {
+  planning:'M3 4v16h18 M6 14l5-5 4 3 6-7 M16 5h5v5',
   operations:'M2 12h5l3-8 4 16 3-8h5 M3 6V3h4 M21 18v3h-4',
   devices:'M5 3h14v18H5z M5 10h14 M8 6v1 M8 13v3 M7 21v1 M17 21v1',
   sensors:'M3 17h18v4H3z M12 14v-2 M8 10a6 6 0 0 1 8 0 M4 7a11 11 0 0 1 16 0',

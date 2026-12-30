@@ -73,7 +73,7 @@ const Easyco = (() => {
       (d.id===except?0:d.trays.find(t=>t.id===p.id)?.stock||0),0);
   }
 
-  function configure(store,data) {
+  function configure(store,data,now) {
     assert(!store.session,'Termina la compra antes de editar las neveras.');
     const {id,name,location,trays}=data;
     const existing=fridge(store,id);
@@ -90,7 +90,11 @@ const Easyco = (() => {
       assert(p && Number.isInteger(stock) && stock>=0 && stock<=freeStock(store,p,id),
         'Las unidades asignadas superan el stock libre.');
       assert(Number.isInteger(unit) && unit>=1 && unit<=10000,'Peso por unidad no válido.');
-      return {id:sku,stock,unit};
+      // Preserve the observation window across ordinary refills. A new
+      // location or a newly assigned product starts a new window.
+      const prior=existing?.location===location.trim() && existing.trays.find(t=>t.id===sku);
+      const since=prior?prior.since:now;
+      return {id:sku,stock,unit,...(since==null?{}:{since})};
     });
     const fields={name:name.trim(),location:location.trim(),trays:checked};
     if(existing) {
@@ -157,7 +161,7 @@ const Easyco = (() => {
     const p = store.products.find(x => x.id === data.id);
     switch (type) {
       case 'device':
-        configure(store,data);
+        configure(store,data,now);
         break;
       case 'checkDevice': {
         const d=fridge(store,data.id);
@@ -259,8 +263,13 @@ const Easyco = (() => {
           for(const tray of device.trays) tray.stock-=s.cart[tray.id]||0;
         }
         store.products.forEach((p,i) => {p.stock = stock[i];});
+        // Snapshot costs at checkout. Never put them into customer cart lines.
+        for(const item of items) {
+          const cost=store.products.find(p=>p.id===item.id).cost;
+          if(cost!=null) item.cost=cost;
+        }
         store.sales.push({id:store.sales.length+1, at:now, items, amount,
-          ...(device?{device:{id:device.id,name:device.name}}:{})});
+          ...(device?{device:{id:device.id,name:device.name,location:device.location}}:{})});
         store.session = null;
         break;
       }
@@ -275,7 +284,10 @@ const Easyco = (() => {
         assert(!p || stock>=p.stock-freeStock(store,p),'Reduce primero las unidades asignadas a las neveras.');
         const grams=data.grams ?? p?.grams ?? 0;
         assert(Number.isInteger(grams) && grams>=0 && grams<=10000,'Peso por unidad no válido.');
-        const fields = {grams,name:name.trim(), size:size.trim(), price, stock, category};
+        const cost=Object.hasOwn(data,'cost')?data.cost:p?.cost??null;
+        assert(cost===null || (Number.isSafeInteger(cost) && cost>=0 && cost<=999999),
+          'El coste debe estar entre 0 y 9999,99 €.');
+        const fields = {grams,cost,name:name.trim(), size:size.trim(), price, stock, category};
         if (p) Object.assign(p, fields);
         else store.products.push({...fields, id:store.products.length+1, art:'box'});
         break;

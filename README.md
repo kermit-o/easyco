@@ -1,6 +1,16 @@
-# Easyco · 0.8
+# Easyco · 0.9
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Inventario inteligente
+
+Entra en **Reposición** o abre `/#reposicion`. **Ver ejemplo** muestra tres neveras ficticias y no modifica las existencias. Puedes filtrar por ubicación, analizar 7 o 30 días de ventas y planificar 3, 7 o 14 días de cobertura.
+
+1. En **Inventario**, el administrador puede guardar el coste unitario de cada producto. Deja el campo en blanco cuando lo desconozcas. El cero es un coste válido. El servidor excluye los costes de las respuestas para operadores y terminales, incluidos los recibos recuperados.
+2. **Cobertura por bandeja** ordena las bandejas activas por tiempo estimado hasta el agotamiento. Divide las existencias por la media diaria de unidades vendidas en el período móvil. Solo incluye recibos confirmados del piloto. Para nuevas asignaciones y cambios de ubicación desde la versión 0.9, acorta el período al tiempo observado, con un mínimo de un día. Sin ventas no calcula una fecha y sugiere un mínimo de 4 unidades para superar el aviso de stock bajo.
+3. El objetivo redondea al alza el consumo previsto. El plan reparte el stock libre del hotel una sola vez, antes de filtrar por ubicación. Las unidades de neveras en pausa siguen asignadas. La **Lista de compra** suma por producto lo que falta. No se envían pedidos. Revisa capacidad y caducidad. La demanda puede estar infravalorada si hubo roturas de stock o pausas.
+4. Una vez terminadas las compras y pagos pendientes, pulsa **Trasladar** y confirma solo las unidades colocadas. El sistema incrementa la bandeja y reduce el stock libre sin alterar el total del hotel. Una modificación simultánea invalida la confirmación. Verifica los pesos tras la reposición.
+5. **Margen por ubicación** agrupa las ventas por producto y ubicación, con el terminal general separado. Muestra el margen bruto en euros y como porcentaje del importe vendido. Resta los costes de los productos sin ajustar impuestos, comisiones u otros gastos. Cada nueva venta conserva su precio, ubicación y coste conocido. Para recibos sin coste guardado usa el coste actual y marca el resultado como estimado. Si tampoco existe coste actual, ofrece añadirlo. La ubicación de recibos antiguos se identifica como actual.
 
 ## Centro de operaciones
 

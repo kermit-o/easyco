@@ -212,12 +212,13 @@ async function snapshot(db, me, id, knownVersion, operations=false) {
     db.sql(`SELECT version,occurred_at AS at,mode,reference,outcome,reason,held,captured,released,sale,device
             FROM payment_events WHERE hotel=? AND version<=? ORDER BY version DESC LIMIT 100`,id,row.version)
   ]);
-  return json({monitor,mode:db.mode,payments:payments.results,version:row.version,state:staffState(state),
-    sales:sales.results.map(r=>JSON.parse(r.receipt)),activity:activity.results});
+  return json({monitor,mode:db.mode,payments:payments.results,version:row.version,state:staffState(state,me.id===row.owner),
+    sales:sales.results.map(r=>visibleReceipt(JSON.parse(r.receipt),me.id===row.owner)),activity:activity.results});
 }
 
 // A terminal key belongs to one browser tab. Never expose it in the staff snapshot.
-function staffState(state,focus) {
+function staffState(state,owner,focus) {
+  if(!owner) for(const product of state.products) delete product.cost;
   const active=activeCheckouts(state);
   // Older staff clients only understood a single active purchase.
   const key=focus===undefined && active.length===1 ? active[0][0] : focus??'general';
@@ -240,11 +241,17 @@ function redactCheckout(state) {
   return state;
 }
 
+// Cost data is reserved for the hotel owner, including after payment recovery.
+function visibleReceipt(receipt,owner=false) {
+  if(!receipt || owner) return receipt;
+  return {...receipt,items:receipt.items.map(({cost,...line})=>line)};
+}
+
 function terminalView(row, id, state, me, key, receipt=null,reason=null,deviceId=null) {
   const {session,products} = state;
   const device=Easyco.fridge(state,deviceId);
   requireThat(deviceId==null || device,'Nevera no disponible.',404);
-  const response = {mode:session?.payment?.mode||row.mode,reason,hotel:id,name:device?row.name+' · '+device.name:row.name,version:row.version,now:Date.now(),receipt};
+  const response = {mode:session?.payment?.mode||row.mode,reason,hotel:id,name:device?row.name+' · '+device.name:row.name,version:row.version,now:Date.now(),receipt:visibleReceipt(receipt)};
   response.checkoutVersion=Math.max(state.catalogVersion,state.checkouts[deviceId??'general']?.version||0);
   if (boundElsewhere(state,key,deviceId)) return json({...response,busy:true});
   if (state.pending) return json({...response,pending:true});
@@ -276,7 +283,7 @@ async function terminal(db,me,body) {
         AND actor=? AND action='pay' AND occurred_at>=?`,
       id,key+'.'+textField(body.requestId,64),me.id,Date.now()-60000).first();
     const receipt=event ? JSON.parse(event.receipt) : null;
-    return json({receipt:(receipt?.device?.id??null)===device?receipt:null});
+    return json({receipt:(receipt?.device?.id??null)===device?visibleReceipt(receipt):null});
   }
   if (body.action!=='open') {
     requireThat(terminalActions.has(body.action),'Operación no disponible en el terminal.',403);
@@ -464,7 +471,7 @@ async function applyCommand(db,me,body,key,attempt) {
   const saved=JSON.parse(serialized);
   if(key && !attempt.reconciling) return terminalView({...row,version:nextVersion},id,
     selectCheckout(saved,device),me,key,receipt,payment?.reason,device);
-  return json({version:nextVersion,state:staffState(saved,device),receipt,
+  return json({version:nextVersion,state:staffState(saved,row.owner===me.id,device),receipt:visibleReceipt(receipt,row.owner===me.id),
     payment:payment?{...payment,device,version:nextVersion,at:now,sale:receipt?.id??null}:null,
     event:{action:eventAction,at:now,version:nextVersion}});
 }

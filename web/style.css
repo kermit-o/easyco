@@ -301,3 +301,33 @@ dialog:has(#deviceForm){width:min(630px,96%)}
 .opsSales>small,.opsAlerts>small{margin-top:16px}
 @media(max-width:890px){.opsPanels{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.opsBar .row{gap:10px}.opsFilters button{padding:6px 8px}.opsDevice .spread>div:first-child{flex:1 1 125px}.opsDevice .spread>.opsAmount{flex:0 0 auto}.opsDevice .link{font-size:.82rem}}
+
+.planning{font-variant-numeric:tabular-nums}
+.planning .opsBar>.row{gap:10px;max-width:100%}
+.planning .opsBar>.row:last-child{gap:18px}
+.planning .select{max-width:min(100%,260px)}
+.planning .hint{font-size:.875rem;margin:6px 0 16px}
+.planning .opsSync{margin:0 0 18px}
+.planGrid,.planSide{display:grid;align-items:start;gap:var(--gap);grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.planGrid{overflow-wrap:anywhere}
+.planSide{grid-template-columns:minmax(0,1fr)}
+.planGrid article>small{margin-top:16px}
+.planGrid .spread{flex-wrap:wrap;gap:8px}
+.planLine,.planBuy,.planProfit{border-top:1px solid var(--border);padding:16px 0;font-size:.9375rem}
+.planBuy,.planProfit{padding:12px 0}
+.planLine{--bar:#129879}
+.planLine.low{--bar:#eb932b}
+.planLine.out .badge,.planNotice{background:#ffedef;color:#a52a44}
+.planLine.low .badge{background:#fff2df;color:#975010}
+.planLine .row{min-width:0}
+.planLine .art{background:#f6f7fb;padding:3px;border-radius:10px}
+.planRail{border-radius:8px;background:#eff0f6;height:6px;margin:12px 0 7px}
+.planRail span{display:block;height:100%;border-radius:inherit;background:var(--bar)}
+.planActions{margin-top:10px;flex-wrap:wrap;font-size:.875rem;color:#924810}
+.planActions button{padding:6px 12px;color:var(--blue);border-color:#dcdafc}
+.planActions b:first-child:not(.planShort){color:var(--blue)}
+.planProfit>div:last-child{text-align:right;color:#08765b}
+.planProfit .negative{color:#b1364c}
+.planNotice{font-size:.875rem;border-radius:10px;padding:12px}
+@media(max-width:940px){.planGrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.planning .select{width:100%;max-width:none}.planning select{flex:1}.planGrid .spread{align-items:flex-start}.planLine .spread>.row{flex:1 1 165px}}

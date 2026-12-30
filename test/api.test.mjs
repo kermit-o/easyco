@@ -394,3 +394,33 @@ test('Diagnostics work without payment and simulations cannot overwrite USB warn
   assert.equal(checked.state.devices[0].usb.warning,'');
   assert.equal(checked.state.devices[0].usb.diagnostic,true);
 });
+
+test('Costs are owner-only in catalogue, command replies, snapshots and recovered receipts',async t=>{
+  const {admin,id,op}=await setup(t);
+  await admin.manage('grant',{code:(await op.open()).me.id});
+  const p=(await admin.read(id)).state.products[0];
+  for(const cost of [-1,1.3,'150',1000000]) {
+    assert.equal((await admin.act(id,'save',0,{...p,cost})).status,422);
+  }
+  assert.equal((await admin.act(id,'save',0,{...p,cost:150})).status,200);
+  assert.equal((await admin.act(id,'save',1,p)).state.products[0].cost,150);
+  const kiosk=terminal(admin,id);
+  const requestId=crypto.randomUUID();
+  assert.ok(!('cost' in (await kiosk('start',2)).products[0]));
+  await kiosk('take',3,{id:1});
+  await kiosk('review',4);
+  const paid=await kiosk('pay',5,{},requestId);
+  assert.ok(!('cost' in paid.receipt.items[0]));
+  assert.ok(!('cost' in (await kiosk('recover',0,{},requestId)).receipt.items[0]));
+  await op.act(id,'start',6);
+  await op.act(id,'take',7,{id:1});
+  await op.act(id,'review',8);
+  const result=await op.act(id,'pay',9);
+  assert.ok(!('cost' in result.state.products[0]));
+  assert.ok(!('cost' in result.receipt.items[0]));
+  const snapshot=await op.read(id);
+  assert.ok(!('cost' in snapshot.state.products[0]));
+  assert.ok(snapshot.sales.every(s=>!('cost' in s.items[0])));
+  assert.deepEqual((await admin.read(id)).sales.map(s=>s.items[0].cost),[150,150]);
+  assert.equal((await admin.act(id,'save',10,{...p,stock:20,cost:null})).state.products[0].cost,null);
+});
