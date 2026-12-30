@@ -229,3 +229,43 @@ header .select{min-width:0;max-width:55%}
 .scaleWarn{background:#fff1d2;color:#85420f;padding:12px;border-radius:12px;font-size:.92rem}
 .scales>div{min-width:0}
 @media(max-width:620px){.scales .counter{gap:4px;font-size:.78rem}.scales .counter button{padding:6px;width:30px}.scaleButtons{gap:6px}}
+.fleetHead,.deviceActions,.deviceActions a,.devicePill,.fleetEmpty{display:flex;align-items:center}
+.fleetHead{justify-content:space-between;gap:18px;margin-bottom:var(--gap);background:linear-gradient(112deg,#fff,#eeedff)}
+.fleetHead p{margin:6px 0 0;font-size:.92rem}
+.fleetStats,.fleetGrid,.deviceFields{display:grid;gap:var(--gap);grid-template-columns:repeat(2,minmax(0,1fr))}
+.fleetStats{grid-template-columns:repeat(4,1fr);margin:24px 0;padding:0 6px}
+.fleetStats b{font-size:1.55rem}
+.fleetGrid{align-items:start}
+.cooler,.fleetHead,.trayRow,.frameExample{overflow-wrap:anywhere}
+.cooler .spread,.deviceActions{flex-wrap:wrap}
+.cooler h2{margin-bottom:5px}
+.devicePill{border-radius:20px;gap:6px;font-size:.8rem;padding:6px 11px;background:#eff1f7;color:#515c72}
+.devicePill:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.devicePill.recent{background:#ddf8ef;color:#076a59}
+.devicePill.warning{background:#fff0d4;color:#8e4a0b}
+.devicePill.busy{background:#edebff;color:#4b41ba}
+.devicePill.paused{background:#ffe9ed;color:#98334e}
+.trayList{margin:18px 0 12px;max-height:284px;overflow:auto}
+.trayList .row{padding:10px 0;border-top:1px solid var(--border);font-size:.9rem}
+.trayList .art{width:44px;height:44px;background:#f6f7fb;padding:4px;border-radius:9px}
+.trayList .row div:last-child{margin-left:auto;text-align:right;flex-shrink:0}
+.reading{border-top:1px solid var(--border);padding:12px 0;font-size:.85rem;color:var(--sub)}
+.deviceActions{margin-top:16px;gap:16px}
+.deviceActions a{color:var(--blue);font-size:.87rem;font-weight:600;gap:6px;text-decoration:none}
+.fleetEmpty{flex-direction:column;text-align:center;padding:clamp(24px,6vw,72px)}
+.fleetEmpty p{max-width:430px;margin:12px 0 24px}
+.coldCase{display:grid;grid-template-columns:1fr 1fr;border:5px solid #5854d5;border-radius:17px;margin:0 auto 24px;background:linear-gradient(115deg,#eef6ff,#e6e3ff);box-shadow:0 12px 28px #5047ed1a}
+.coldCase .art{width:66px;height:75px;padding:5px}
+.coldCase .art:nth-child(-n+2){border-bottom:4px solid #a1a1f2}
+dialog:has(#deviceForm){width:min(630px,96%)}
+#deviceForm fieldset{margin:0;padding:0;border:0;min-width:0}
+#deviceForm h3{margin:8px 0}
+#deviceForm p{font-size:.9rem;margin:6px 0 15px}
+.trayRow{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,90px);gap:10px;align-items:center;border-top:1px solid var(--border)}
+.trayRow label:first-child{display:flex;align-items:center;gap:10px;cursor:pointer}
+.trayRow input[type=checkbox]{width:18px;height:18px;margin:0;flex-shrink:0;accent-color:var(--blue)}
+.trayRow input[type=number]{padding:6px}
+.trayRow input:disabled{background:#f5f6fb;color:#83899b}
+.frameExample{display:block;color:var(--blue);user-select:all}
+@media(max-width:900px){.fleetGrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.fleetStats{grid-template-columns:repeat(2,1fr)}.trayRow{grid-template-columns:minmax(0,1fr) repeat(2,68px);gap:5px}.trayRow label{font-size:.8rem}.trayRow label:first-child{gap:5px}.deviceFields{grid-template-columns:minmax(0,1fr);gap:0}.deviceFields label{margin:6px 0}}

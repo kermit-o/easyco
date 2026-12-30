@@ -63,10 +63,59 @@ const Easyco = (() => {
   // One tared scale per SKU. Demo masses include illustrative packaging.
   const sampleGrams={water:520,sandwich:200,juice:350,chocolate:90,coffee:265,
     chips:50,sparkling:350,bar:55,salad:250};
-  function channels(store,source) {
+  function fridge(store,id) {
+    return store.devices?.find(d=>d.id===id);
+  }
+
+  // The hotel stock includes units on every tray, also while paused.
+  function freeStock(store,p,except=null) {
+    return p.stock-(store.devices||[]).reduce((sum,d)=>sum+
+      (d.id===except?0:d.trays.find(t=>t.id===p.id)?.stock||0),0);
+  }
+
+  function configure(store,data) {
+    assert(!store.session,'Termina la compra antes de editar las neveras.');
+    const {id,name,location,trays}=data;
+    const existing=fridge(store,id);
+    assert(id==null || existing,'Nevera desconocida.');
+    assert([name,location].every(v=>typeof v==='string' && v.trim() && v.length<=50),
+      'Indica nombre y ubicación.');
+    const devices=store.devices||[];
+    assert(!devices.some(d=>d.id!==id && d.name.toLowerCase()===name.trim().toLowerCase()),
+      'Ese nombre ya está en uso en este hotel.');
+    assert(Array.isArray(trays) && trays.length && trays.length<=64 &&
+      new Set(trays.map(t=>t.id)).size===trays.length,'Elige entre 1 y 64 productos distintos.');
+    const checked=trays.map(({id:sku,stock,unit})=>{
+      const p=store.products.find(p=>p.id===sku);
+      assert(p && Number.isInteger(stock) && stock>=0 && stock<=freeStock(store,p,id),
+        'Las unidades asignadas superan el stock libre.');
+      assert(Number.isInteger(unit) && unit>=1 && unit<=10000,'Peso por unidad no válido.');
+      return {id:sku,stock,unit};
+    });
+    const fields={name:name.trim(),location:location.trim(),trays:checked};
+    if(existing) {
+      if(JSON.stringify(existing.trays)!==JSON.stringify(checked)) {
+        delete existing.usb;
+        delete existing.demo;
+      }
+      Object.assign(existing,fields);
+    } else {
+      store.devices=[...devices,{...fields,id:crypto.randomUUID(),paused:false}];
+    }
+  }
+
+  function channels(store,source,device=store.session?.device) {
+    if(device) return fridge(store,device)?.trays || [];
     return store.products.filter(p=>source==='demo'||p.grams).map(p=>({
-      id:p.id,stock:p.stock,unit:source==='demo'?(p.grams||sampleGrams[p.art]||100):p.grams
+      id:p.id,stock:freeStock(store,p),unit:source==='demo'?(p.grams||sampleGrams[p.art]||100):p.grams
     }));
+  }
+
+  function checkFrame(shelves,grams) {
+    assert(grams && typeof grams==='object' && !Array.isArray(grams) &&
+      Object.keys(grams).length===shelves.length && shelves.every(({id})=>
+        Number.isSafeInteger(grams[id]) && grams[id]>=0 && grams[id]<=100000000),
+      'Se necesita un peso entero en gramos por bandeja.');
   }
 
   function weigh(store,data,now) {
@@ -74,12 +123,10 @@ const Easyco = (() => {
     const {run,seq,grams}=data;
     assert(s?.phase==='shopping' && sensor && !sensor.closed && run===sensor.run,
       'Lectura fuera de la sesión activa.');
+    assert((data.device??null)===(s.device??null),'La lectura pertenece a otra nevera.');
     assert(Number.isSafeInteger(seq) && seq>sensor.seq,'Lectura repetida o antigua.');
     const shelves=channels(store,sensor.source);
-    assert(grams && typeof grams==='object' && !Array.isArray(grams) &&
-      Object.keys(grams).length===shelves.length && shelves.every(({id})=>
-        Number.isSafeInteger(grams[id]) && grams[id]>=0 && grams[id]<=100000000),
-      'Se necesita un peso entero en gramos por bandeja.');
+    checkFrame(shelves,grams);
     const cart={};
     let warning='';
     for(const {id,stock,unit} of shelves) {
@@ -95,6 +142,10 @@ const Easyco = (() => {
     if (!warning && !sensor.ready && items.length) warning='Comprueba el stock inicial antes de retirar productos.';
     // Reject the whole frame on ambiguity. Record the warning so checkout stays locked.
     Object.assign(sensor,{seq,grams,at:now,warning});
+    if(s.device) {
+      const device=fridge(store,s.device);
+      device[sensor.source]={seq,at:now,warning,grams};
+    }
     if(!warning) {
       s.cart=cart;
       sensor.ready=true;
@@ -105,9 +156,35 @@ const Easyco = (() => {
     const s = store.session;
     const p = store.products.find(x => x.id === data.id);
     switch (type) {
+      case 'device':
+        configure(store,data);
+        break;
+      case 'checkDevice': {
+        const d=fridge(store,data.id);
+        const {seq,device,grams}=data;
+        assert(d && !s && device===d.id,'Comprueba la nevera seleccionada y cierra la compra activa.');
+        assert(Number.isSafeInteger(seq) && seq>0,'Número de lectura no válido.');
+        checkFrame(d.trays,grams);
+        const mismatch=d.trays.filter(t=>Math.abs(grams[t.id]-t.stock*t.unit)>t.unit*0.1);
+        const warning=mismatch.length?'El peso no coincide con el inventario en '+
+          mismatch.map(t=>'B'+t.id).join(', ')+'.':'';
+        d.usb={at:now,seq,grams,warning,diagnostic:true};
+        break;
+      }
+      case 'pauseDevice': {
+        const d=fridge(store,data.id);
+        assert(d && !s && typeof data.paused==='boolean','Nevera desconocida o compra en curso.');
+        d.paused=data.paused;
+        break;
+      }
       case 'start':
         assert(!s, 'Ya hay una sesión en curso.');
+        if(data.device!=null) {
+          const d=fridge(store,data.device);
+          assert(d && !d.paused && d.trays.some(t=>t.stock>0),'Nevera no disponible.');
+        }
         store.session = {phase:'shopping', cart:{}};
+        if(data.device) store.session.device=data.device;
         break;
       case 'arm': {
         assert(s?.phase==='shopping' && !s.sensor && !lines(store).length,'Se necesita una cesta vacía.');
@@ -130,9 +207,9 @@ const Easyco = (() => {
       case 'take':
       case 'return': {
         assert(s?.phase === 'shopping' && p, 'Abre una sesión de compra.');
-        assert(!s.sensor,'La cesta se actualiza desde los sensores.');
+        assert(!s.sensor && !s.device,'La cesta se actualiza desde los sensores.');
         const qty = (s.cart[p.id] || 0) + (type === 'take' ? 1 : -1);
-        assert(qty >= 0 && qty <= p.stock, 'Cantidad no disponible.');
+        assert(qty >= 0 && qty <= freeStock(store,p), 'Cantidad no disponible.');
         const next = {...s.cart, [p.id]:qty};
         assert(total(lines(store,next)) <= hold, 'Superas los 30 € preautorizados. Devuelve algún producto.');
         s.cart = next;
@@ -175,8 +252,15 @@ const Easyco = (() => {
         assert(amount > 0 && amount <= hold, 'Importe inválido.');
         const stock = store.products.map(p => p.stock - (s.cart[p.id] || 0));
         assert(stock.every(q => q >= 0), 'Existencias insuficientes.');
+        const device=fridge(store,s.device);
+        if(s.device) {
+          assert(device && !device.paused && items.every(i=>
+            device.trays.some(t=>t.id===i.id && t.stock>=i.qty)),'Stock insuficiente en la nevera.');
+          for(const tray of device.trays) tray.stock-=s.cart[tray.id]||0;
+        }
         store.products.forEach((p,i) => {p.stock = stock[i];});
-        store.sales.push({id:store.sales.length+1, at:now, items, amount});
+        store.sales.push({id:store.sales.length+1, at:now, items, amount,
+          ...(device?{device:{id:device.id,name:device.name}}:{})});
         store.session = null;
         break;
       }
@@ -188,6 +272,7 @@ const Easyco = (() => {
         assert(Number.isInteger(price) && price>0 && price<=hold, 'Precio permitido de 0,01 € a 30 €.');
         assert(Number.isInteger(stock) && stock>=0 && stock<=9999, 'Stock inválido.');
         assert(['Bebidas','Snacks','Comida','Otros'].includes(category), 'Categoría inválida.');
+        assert(!p || stock>=p.stock-freeStock(store,p),'Reduce primero las unidades asignadas a las neveras.');
         const grams=data.grams ?? p?.grams ?? 0;
         assert(Number.isInteger(grams) && grams>=0 && grams<=10000,'Peso por unidad no válido.');
         const fields = {grams,name:name.trim(), size:size.trim(), price, stock, category};
@@ -226,6 +311,6 @@ const Easyco = (() => {
     return {periods, start, sales:sales.reverse(), ranking:[...ranking].sort((a,b)=>b[1]-a[1])};
   }
 
-  return {hold, channels, initialProducts, seed, day, lines, total, apply, report};
+  return {hold, fridge, freeStock, channels, initialProducts, seed, day, lines, total, apply, report};
 })();
 if (typeof module !== 'undefined') module.exports = Easyco;

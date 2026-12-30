@@ -1,6 +1,16 @@
-# Easyco · 0.5
+# Easyco · 0.6
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Neveras por hotel
+
+1. Abre **Neveras** o entra en `/#neveras`. Pulsa **Registrar nevera**, indica su nombre y ubicación y selecciona los productos. Cada bandeja usa el identificador de un producto. Introduce el peso con envase en gramos y el número de unidades colocadas.
+2. En la tarjeta de la nevera, pulsa **Sensores** y **Probar recorrido** para simular una compra. Para probar con dos pantallas, abre **Terminal** desde la tarjeta de esa nevera, inicia allí la compra y en el panel abre los sensores del mismo equipo. El cliente confirma el cobro desde su propio terminal.
+3. En **Configurar** puedes copiar el ejemplo de lectura para el controlador. Debe incluir el campo `device` con el identificador completo de la nevera, además de `seq` y `grams`. Los identificadores distinguen equipos dentro de la sesión de administrador. No autentican el hardware.
+4. **Verificar USB** espera una muestra estable durante un máximo de 12 segundos y compara los pesos con las existencias sin abrir una compra. Funciona también durante una pausa de mantenimiento. El servidor guarda la hora de recepción de la última muestra. La etiqueta de lectura reciente dura un minuto. La última simulación se muestra aparte y no borra avisos del controlador.
+5. Pulsa **Pausar** para bloquear compras de esa nevera. Para reponer productos, actualiza primero el stock total del hotel en **Inventario** y después las cantidades de cada bandeja en **Configurar**. Cambiar las bandejas restablece las lecturas anteriores. Cambiar el nombre conserva el identificador del equipo y el nombre anterior en los recibos ya emitidos.
+
+El inventario total incluye las unidades de las neveras en pausa. El terminal general y el simulador general solo pueden vender unidades sin asignar. Una compra confirmada descuenta las unidades del hotel y de la nevera seleccionada en la misma operación. Cancelar conserva ambas cantidades. Cada hotel sigue admitiendo una sola compra activa. Durante una compra se bloquean los cambios de configuración. No hay supervisión USB en segundo plano.
 
 ## Sensores de peso
 
@@ -14,7 +24,7 @@ Para usar dos pantallas, abre **Terminal** desde el mismo establecimiento. Inici
 2. Usa una bandeja tarada por referencia. Conecta un controlador que entregue pesos estables por puerto serie a 115200 baudios. Abre una cesta vacía, pulsa **Conectar USB** en un navegador con Web Serial y selecciona el puerto. Mantén abierto el panel. El primer pesaje válido debe coincidir con el inventario completo.
 3. Envía un objeto JSON por línea terminada en LF. Incluye todos los canales configurados, con el número de bandeja como clave. Usa pesos absolutos en gramos enteros y una secuencia positiva creciente durante toda la sesión, incluso tras reconectar. Emite una lectura estable al cambiar el peso y al cerrar la puerta. Evita transmitir muestras crudas continuas. El cuerpo de la petición completa admite 4096 caracteres.
 
-Ejemplo para 22 aguas de 520 g y 8 sándwiches de 200 g.
+Ejemplo del modo general sin nevera asignada para 22 aguas de 520 g y 8 sándwiches de 200 g.
 
 ```jsonl
 {"seq":1,"grams":{"1":11440,"2":1600}}
@@ -106,6 +116,8 @@ En el despliegue privado, la identidad procede de la sesión verificada por la p
 | Consultar ventas e inventario de la empresa | Sí | Sí |
 | Simular compras y gestionar incidencias | Sí | Sí |
 | Crear establecimientos y editar productos | Sí | No |
+| Consultar neveras y últimas lecturas | Sí | Sí |
+| Registrar, configurar, verificar y pausar neveras | Sí | No |
 | Gestionar miembros de la empresa | Sí | No |
 
 ## Componentes

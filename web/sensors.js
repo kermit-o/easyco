@@ -13,17 +13,22 @@ function sensorsView() {
       <p>Inicia una nueva compra cuando termines la actual y haya productos en el inventario.</p>
       ${button('go',label,'','primary',target)}</article>`;
   }
+  const fridge=currentDevice();
+  const device=fridge?.id;
+  if(fridge?.paused) return '<article>Nevera en pausa. '+button('go','Ver neveras','','link','devices')+'</article>';
   const usb=sensor?.source==='usb';
-  const shelves=Easyco.channels(store,usb?'usb':'demo');
+  const shelves=Easyco.channels(store,usb?'usb':'demo',device);
   const items=s?Easyco.lines(store):[];
   const amount=Easyco.total(items);
   const canPlay=!sensor && shelves.filter(p=>p.stock>0).length>=1;
   const connected=serialLink && serialLink.run===sensor?.run;
   const label=usb?(sensor.closed?'Pesaje cerrado':connected?'USB conectado':'USB desconectado'):
     sensor?'Pesos simulados':'Vista previa';
-  const usbReady=Easyco.channels(store,'usb').length;
+  const serialTrays=Easyco.channels(store,'usb',device);
+  const usbReady=serialTrays.length;
   return `<article class="scaleHead">
-    <div><div class="row"><i>${icon('sensors',24)}</i><h2>Estantes inteligentes</h2></div>
+    <div><div class="row"><i>${icon('sensors',24)}</i><h2>${fridge?esc(fridge.name)+' · '+esc(fridge.location):'Estantes inteligentes'}</h2></div>
+    ${!fridge&&store.devices?.length?'<p>Stock sin asignar. Para probar una nevera, ábrela desde Neveras.</p>':''}
     <p>${!s?'Inicia una compra de prueba con una reserva de 30 €. También puedes abrir el terminal del cliente y acercar allí la tarjeta.':
       !sensor?'Reserva activa. Elige cómo recibir los pesos antes de retirar productos.':
       usb?'Una bandeja por producto. El controlador puede cerrar el pesaje al cerrar la puerta.':
@@ -46,7 +51,7 @@ function sensorsView() {
           ${s.terminal?'<p>La compra se confirma en el terminal.</p>':
             `<button class="primary" data-action="review" ${!items.length||sensor?.warning||usb&&!sensor.closed||playing?'disabled':''}>Revisar compra</button>`}
           ${button('cancel','Cancelar sesión','','plain')}`:
-          `<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Abrir terminal</a>`}
+          `<a class="terminal-link" href="${deviceTerminal(device)}" target="_blank" rel="noopener">${icon('terminal')}Abrir terminal</a>`}
         <small>Pruebas sin cargos reales</small>
       </article>
       <div>
@@ -68,10 +73,10 @@ function sensorsView() {
             </div>`;
         }).join('')}</div>
         <article class="scaleGuide"><h2>Conectar una balanza</h2>
-        <p>En Inventario, edita cada producto y guarda el peso con envase. Tara cada bandeja sin productos y coloca las unidades indicadas en el stock. Abre una cesta vacía y conecta el controlador USB.</p>
+        <p>${fridge?'Configura el controlador con el identificador de esta nevera.':'En Inventario, edita cada producto y guarda el peso con envase.'} Tara cada bandeja sin productos y coloca las unidades indicadas en el stock. Abre una cesta vacía y conecta el controlador USB.</p>
         <small>${usbReady} bandejas configuradas · ${navigator.serial?'Puerto serie disponible':'Este navegador no ofrece acceso al puerto serie'}</small>
         <p>Usa un controlador a 115200 baudios que envíe una línea JSON por lectura estable. Incluye todos los pesos en gramos, con el número de bandeja como clave y una secuencia creciente.</p>
-        <code>${esc(JSON.stringify({seq:1,grams:Object.fromEntries(Easyco.channels(store,'usb').map(c=>[c.id,c.unit*c.stock]))}))}</code></article>
+        <code>${esc(JSON.stringify({device,seq:1,grams:Object.fromEntries(serialTrays.map(c=>[c.id,c.unit*c.stock]))}))}</code></article>
       </div>
     </div>`;
 }
@@ -88,7 +93,7 @@ async function changeScale(id) {
   const grams={...sensor.grams};
   if(!sensor.seq) for(const c of shelves) grams[c.id]=c.stock*c.unit;
   if(id) grams[Math.abs(id)]-=Math.sign(id)*shelves.find(c=>c.id===Math.abs(id)).unit;
-  return commit('weigh',{run:sensor.run,seq:sensor.seq+1,grams});
+  return commit('weigh',{device:store.session.device,run:sensor.run,seq:sensor.seq+1,grams});
 }
 
 async function sensorAction(action,id) {
@@ -105,11 +110,13 @@ async function sensorAction(action,id) {
   playing=true;
   const hotel=selected().id;
   try {
-    if(!store.session && !await commit('start',{profile:'approved'})) return;
+    if(!store.session && !await commit('start',{profile:'approved',device:currentDevice()?.id})) return;
     if(!await commit('arm',{source:'demo'})) return;
     const run=store.session.sensor.run;
     if(!await changeScale(0) || action!=='demoRun') return;
-    const [first,second]=store.products.filter(p=>p.stock>0);
+    const [first,second]=Easyco.channels(store,'demo').filter(t=>t.stock>0)
+      .map(t=>({...t,price:store.products.find(p=>p.id===t.id).price}));
+    if(!first) return;
     const twice=first.stock>1 && first.price*2<=Easyco.hold;
     const route=[first.id];
     if(twice) route.push(first.id);
@@ -151,9 +158,13 @@ async function connectScale() {
       for(const line of frames) {
         if(!line.trim()) continue;
         if(!activeRun(run) || modal.open || waiting) return;
-        const {seq,grams,closed}=JSON.parse(line);
+        const {seq,grams,closed,device}=JSON.parse(line);
+        if((device??null)!==(store.session.device??null)) {
+          notify('El controlador pertenece a otra nevera. Revisa su identificador.');
+          return;
+        }
         if(Number.isSafeInteger(seq) && seq<=store.session.sensor.seq) continue;
-        if(!await commit('weigh',{run,seq,grams})) return;
+        if(!await commit('weigh',{run,seq,grams,device})) return;
         // A door switch may finish weighing, but never approve or initiate payment.
         if(closed===true && activeRun(run) && !store.session.sensor.warning && Easyco.lines(store).length) {
           if(await commit('seal',{run})) return;

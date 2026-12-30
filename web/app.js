@@ -6,7 +6,7 @@ const time = date => fmt(date,{hour:'2-digit',minute:'2-digit'});
 const ref = id => '#EC-'+String(id).padStart(4,'0');
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 let hotels = ['Hotel Central · Bruselas','Hotel Norte · Amberes'];
-const pages = {home:'Resumen',sales:'Ventas',stock:'Inventario',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',company:'Mi empresa',payments:'Pagos de prueba'};
+const pages = {home:'Resumen',sales:'Ventas',stock:'Inventario',issues:'Incidencias',demo:'Simulador',sensors:'Sensores',devices:'Neveras',company:'Mi empresa',payments:'Pagos de prueba'};
 const periods = {1:'Hoy',7:'Últimos 7 días',30:'Últimos 30 días'};
 const modal = $('dialog');
 let locationId = 0, page='home', days=7, limit=20, filter='', query='', timer;
@@ -69,16 +69,16 @@ const dateSelect = () => select('days',periods,days,'calendar','Período');
 const countOpen = () => store.issues.filter(i=>i.open).length;
 const empty = text => `<p class="empty">${text}</p>`;
 function render() {
-  if(hosted && manager() && store.session?.sensor && page==='demo' &&
+  if(hosted && manager() && (store.session?.sensor||store.session?.device) && page==='demo' &&
     store.session.phase==='shopping' && !store.pending) page='sensors';
   if(page==='sensors' && store.session?.phase==='review' && !store.session.terminal) page='demo';
   const num = countOpen();
   const heading = page==='home' ? 'Resumen general' : pages[page];
-  const content = {home:overview,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,sensors:sensorsView,company:companyView,payments:paymentsView};
+  const content = {home:overview,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,payments:paymentsView};
   const nav = (id) => button('go',pages[id]+(id==='issues'&&num?`<b class="count">${num}</b>`:''),id,page===id?'active':'',id);
   $('#shell').innerHTML = `
     <aside><div class="brand"><img src="logo.svg" alt="" width="34">easyco</div>
-      <nav><small>Gestión</small>${['home','sales','stock','issues',...(hosted?['payments']:[])].map(nav).join('')}
+      <nav><small>Gestión</small>${['home','sales','stock',...(hosted?['devices']:[]),'issues',...(hosted?['payments']:[])].map(nav).join('')}
         <small>Herramientas</small>${hosted?`<a class="terminal-link" href="/terminal?hotel=${selected().id}" target="_blank" rel="noopener">${icon('terminal')}Terminal</a>`:''}${hosted&&manager()?nav('sensors'):''}${nav('demo')}${hosted?nav('company'):''}
       </nav>
       <div class="bottom">${button('help','Guía rápida','help','plain')}
@@ -92,7 +92,7 @@ function render() {
       ${page==='demo'?button('go','Ver panel','home','','home'):button('go',store.session?.terminal?'Ver sesión':store.session?'Continuar compra':'Simular compra','demo','primary','demo')}</div>
     </header>
     <main><div class="title"><h1>${heading}</h1>
-      ${['home','sales'].includes(page)?dateSelect():page==='stock'&&manager()?button('new','Añadir producto','plus','primary'):''}
+      ${['home','sales'].includes(page)?dateSelect():page==='devices'&&manager()&&store.devices?.length&&!store.session?button('editDevice','Registrar nevera','plus','primary'):page==='stock'&&manager()?button('new','Añadir producto','plus','primary'):''}
     </div>${content[page]()}</main></div>`;
   document.title=heading+' · Easyco';
 }
@@ -170,7 +170,7 @@ function productsTable() {
   const list=store.products.filter(p=>(!filter||p.stock<=3)&&p.name.toLowerCase().includes(query.toLowerCase().trim()));
   return list.length?table(['Producto','Categoría','Precio','Stock','Estado','Acciones'],list.map(p=>`
     <tr><td><div class="row">${art(p.art)}<div><b>${esc(p.name)}</b><small>${esc(p.size)}</small></div></div></td>
-    <td>${p.category}</td><td>${money(p.price)}</td><td>${p.stock}</td>
+    <td>${p.category}</td><td>${money(p.price)}</td><td>${p.stock}${store.devices?.length?'<small>'+Easyco.freeStock(store,p)+' libres</small>':''}</td>
     <td><span class="badge ${p.stock<=3?'warn':''}">${p.stock===0?'Agotado':p.stock<=3?'Stock bajo':'Disponible'}</span></td>
     <td>${manager()?button('edit','Editar','edit','link',p.id):'Solo lectura'}</td></tr>`)):empty('No hay productos con estos filtros.');
 }
@@ -189,7 +189,7 @@ function simulator() {
   if(store.pending) return '<article><h2>Operación pendiente</h2><p>Comprueba el estado antes de continuar.</p>'+button('go','Pagos de prueba','card','primary','payments')+'</article>';
   if (!store.products.length) return '<article>'+empty('El catálogo de este establecimiento está vacío.')+button('go','Ir al inventario','stock','primary','stock')+'</article>';
   const s=store.session;
-  if(s?.sensor && s.phase==='shopping' && !s.terminal)
+  if((s?.sensor||s?.device) && s.phase==='shopping' && !s.terminal)
     return '<article><h2>Cesta automática</h2>'+order(items)+'<p>El administrador gestiona los sensores.</p></article>';
   const items=s?Easyco.lines(store):[];
   const amount=Easyco.total(items);
@@ -200,12 +200,12 @@ function simulator() {
     ${button('cancel','Cancelar sesión','','plain')}</article>`;
   const review=s?.phase==='review', paused=s?.phase==='paused';
   const products=store.products.map(p=>{
-    const qty=s?.cart[p.id]||0;
+    const qty=s?.cart[p.id]||0, free=Easyco.freeStock(store,p);
     return `<div class="product"><div>${art(p.art)}</div><b>${esc(p.name)}</b>
       <small>${esc(p.size)} · ${money(p.price)}</small>
       <div class="counter"><button aria-label="Devolver ${esc(p.name)}" data-action="return" data-id="${p.id}" ${!qty?'disabled':''}>${icon('minus',17)}</button>
-      ${p.stock?qty:'Agotado'}
-      <button aria-label="Tomar ${esc(p.name)}" data-action="take" data-id="${p.id}" ${!s||qty>=p.stock?'disabled':''}>${icon('plus',17)}</button></div></div>`;
+      ${free?qty:'Agotado'}
+      <button aria-label="Tomar ${esc(p.name)}" data-action="take" data-id="${p.id}" ${!s||qty>=free?'disabled':''}>${icon('plus',17)}</button></div></div>`;
   }).join('');
   return `<div class="sim">
     <article class="basket"><h2>${s?'Tu cesta':'Acceso con tarjeta'}</h2>
@@ -247,6 +247,7 @@ function edit(id) {
 }
 function receipt(sale) {
   show('Recibo '+ref(sale.id),`<p>${esc(store.name)}<br>${fmt(sale.at,{dateStyle:'medium',timeStyle:'short'})}</p>
+    ${sale.device?'<p>Nevera · '+esc(sale.device.name)+'</p>':''}
     ${order(sale.items)}<div class="spread total">Pagado <strong>${money(sale.amount)}</strong></div>
     <p>Preautorización · 30,00 €<br>Importe liberado · ${money(Easyco.hold-sale.amount)}</p>
     <p>${sale.payment?gatewayNames[sale.payment.mode]:'Pago simulado'} · Sin validez fiscal</p>${button('print','Imprimir recibo','print')}`);
@@ -267,6 +268,10 @@ document.addEventListener('click',async e=>{
   if(!btn) return;
   const {action,id}=btn.dataset;
   switch(action) {
+    case 'checkDevice': return checkUSB(id);
+    case 'editDevice': editDevice(id); break;
+    case 'pauseDevice': await commit('pauseDevice',{id,paused:!Easyco.fridge(store,id).paused}); break;
+    case 'deviceSensors': deviceFocus=id; go('sensors'); break;
     case 'demoRun': case 'demoArm': case 'scaleChange': case 'usbArm': case 'seal':
       return sensorAction(action,id);
     case 'retry': await openHotel(null,'home'); break;
@@ -276,7 +281,7 @@ document.addEventListener('click',async e=>{
     case 'confirmRevoke': await manageCompany('revoke',{code:id}); break;
     case 'menu': document.body.classList.toggle('open'); break;
     case 'close': modal.close(); break;
-    case 'go': go(id); break;
+    case 'go': if(id==='sensors') deviceFocus=null; go(id); break;
     case 'help': show('Guía rápida',`<p>Selecciona un hotel y pulsa <b>Simular compra</b>. Acerca la tarjeta de prueba y usa + y − para simular los sensores.</p>
       <p>Revisa la cesta. Al confirmar, verás el recibo y se actualizarán las ventas y las existencias. Si solicitas una revisión, abre Incidencias para reactivar la cesta.</p>
       <p>Los hoteles y las ventas iniciales son ficticios. ${hosted?'Las operaciones se guardan en el servidor. Puedes crear un establecimiento sin ventas de ejemplo en Mi empresa.':'Los cambios se guardan en este navegador.'} Los porcentajes comparan el período elegido con el anterior de igual duración.</p>
@@ -292,7 +297,7 @@ document.addEventListener('click',async e=>{
     case 'pay': if(await commit('pay')) receipt(store.sales.at(-1)); break;
     case 'reconcile': await reconcilePayment(id); break;
     case 'authorize':
-      if(await commit('start',{profile:id})) go(page==='sensors'?'sensors':'demo');
+      if(await commit('start',{profile:id,device:page==='sensors'?currentDevice()?.id:null})) go(page==='sensors'?'sensors':'demo');
       break;
     case 'start':
       if(hosted) cardPicker();
@@ -311,6 +316,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('submit',async e=>{
   e.preventDefault();
   const data=Object.fromEntries(new FormData(e.target));
+  if(e.target.id==='deviceForm') return saveDevice(e.target);
   if(e.target.id==='companyForm') return manageCompany(e.target.dataset.operation,data);
   if(e.target.id==='report') {
     if(await commit('issue',data)) notify('Incidencia registrada. Cobro en pausa.');
@@ -335,7 +341,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open');});
 if (hosted) {
-  openHotel(null,location.hash==='#sensores'?'sensors':'home');
+  openHotel(null,location.hash==='#neveras'?'devices':location.hash==='#sensores'?'sensors':'home');
   setInterval(()=>{if(page==='sensors' && !sensorBusy()) refresh();},3000);
   setInterval(refresh,15000);
   document.addEventListener('visibilitychange',refresh);

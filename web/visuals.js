@@ -1,4 +1,5 @@
 const paths = {
+  devices:'M5 3h14v18H5z M5 10h14 M8 6v1 M8 13v3 M7 21v1 M17 21v1',
   sensors:'M3 17h18v4H3z M12 14v-2 M8 10a6 6 0 0 1 8 0 M4 7a11 11 0 0 1 16 0',
   terminal:'M6 2h12v17H6z M9 22h6 M9 15h6',
   globe:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18 M12 3q-8 9 0 18 8-9 0-18',

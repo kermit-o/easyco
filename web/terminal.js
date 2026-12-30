@@ -10,9 +10,10 @@ const cash = cents => (cents/100).toLocaleString(lang,{style:'currency',currency
 const productName = item => escapeHTML(words.products.find(row=>row[0]===item.name)?.[codes.indexOf(lang)] || item.name);
 let lang = 'es';
 let hotel = new URLSearchParams(location.search).get('hotel');
+const device=new URLSearchParams(location.search).get('device');
 let current, busy=false, loading=0, receipt, deadline=0, resetAt=0, toastTimer, pendingPayment;
 let sequence=0;
-const storageKey='easyco-tab-'+(hotel || 'default');
+const storageKey='easyco-tab-'+(hotel || 'default')+(device?'-'+device:'');
 let tabKey=crypto.randomUUID();
 try {
   tabKey=sessionStorage.getItem(storageKey)||tabKey;
@@ -141,7 +142,7 @@ function render() {
 
 async function post(body) {
   const res=await fetch('/api/terminal',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({hotel,key:tabKey,...body}),signal:AbortSignal.timeout(12000)});
+    body:JSON.stringify({hotel,device,key:tabKey,...body}),signal:AbortSignal.timeout(12000)});
   const result=await res.json();
   if(!res.ok) throw Object.assign(new Error(result.error),{status:res.status});
   return result;
@@ -300,5 +301,8 @@ setInterval(()=>{
   if(!document.hidden && (current?.pending || current?.session || current?.busy)) sync(true);
 },2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) sync(true);});
+if(device) setInterval(()=>{
+  if(!document.hidden && current && !current.session && !current.busy && !current.pending && !dialog.open) sync(true);
+},15000);
 window.addEventListener('pageshow',e=>{ if(e.persisted) finish(); });
 sync();

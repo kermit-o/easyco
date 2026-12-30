@@ -164,3 +164,25 @@ test('Cancellation by the provider never produces a receipt or a stock change',a
   assert.equal(view.state.products[0].stock,22);
   assert.equal(view.sales.length,0);
 });
+
+test('Payment recovery keeps the original fridge and decrements its trays exactly once',async t=>{
+  const {act,read,retry,calls}=await shop(t,(_r,i)=>{
+    if(i===1 || i===3) return json({},503);
+    return json(i===2?intent:captured);
+  });
+  const trays=[{id:1,stock:3,unit:520},{id:2,stock:4,unit:200}];
+  const device=(await act('device',0,{name:'Bar',location:'Hall',trays})).state.devices[0].id;
+  assert.equal((await act('start',1,{device})).status,503);
+  assert.equal((await retry()).state.session.device,device);
+  const run=(await act('arm',2,{source:'demo'})).state.session.sensor.run;
+  await act('weigh',3,{run,device,seq:1,grams:{1:1560,2:800}});
+  await act('weigh',4,{run,device,seq:2,grams:{1:1040,2:600}});
+  await act('review',5);
+  assert.equal((await act('pay',6)).status,503);
+  assert.equal((await read()).state.devices[0].trays[0].stock,3);
+  assert.equal((await retry()).receipt.device.id,device);
+  const result=await read();
+  assert.equal(result.sales.length,1);
+  assert.deepEqual(result.state.devices[0].trays.map(t=>t.stock),[2,3]);
+  assert.equal(calls[3].method,'GET');
+});

@@ -45,6 +45,7 @@ async function openHotel(id, nextPage=page, list=null) {
     const index = Math.max(0,next.hotels.findIndex(h=>h.id===id));
     const hotel = next.hotels[index];
     const result = await request('state?hotel='+hotel.id);
+    if(directory && selected().id!==hotel.id) deviceFocus=null;
     directory=next;
     locationId=index;
     hotels=next.hotels.map(h=>h.owner===next.me.id?h.name:h.company+' · '+h.name);
@@ -118,6 +119,7 @@ async function manageCompany(action,fields) {
 }
 
 const labels = {
+  checkDevice:'Comprobación de peso por USB',device:'Nevera configurada',pauseDevice:'Disponibilidad de nevera actualizada',
   arm:'Sensores activados',weigh:'Peso registrado',seal:'Pesaje cerrado',
   declined:'Tarjeta rechazada',extend:'Sesión ampliada',start:'Preautorización simulada',take:'Producto retirado',return:'Producto devuelto',
   review:'Revisión de la cesta',back:'Cesta reabierta',pay:'Pago simulado confirmado',

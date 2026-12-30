@@ -136,18 +136,22 @@ function staffState(state) {
   return state;
 }
 
-function terminalView(row, id, state, me, key, receipt=null,reason=null) {
+function terminalView(row, id, state, me, key, receipt=null,reason=null,deviceId=null) {
   const {session,products} = state;
-  const response = {mode:session?.payment?.mode||row.mode,reason,hotel:id,name:row.name,version:row.version,now:Date.now(),receipt};
+  const device=Easyco.fridge(state,deviceId);
+  requireThat(deviceId==null || device,'Nevera no disponible.',404);
+  const response = {mode:session?.payment?.mode||row.mode,reason,hotel:id,name:device?row.name+' · '+device.name:row.name,version:row.version,now:Date.now(),receipt};
   if (state.pending) return json({...response,pending:true});
-  if (session && (session.terminal!==key || session.actor!==me.id)) {
+  if (session && (session.terminal!==key || session.actor!==me.id || (session.device??null)!==deviceId)) {
     return json({...response,busy:true});
   }
   const sensor=session?.sensor;
   const automatic=sensor ? {blocked:!!sensor.warning || !sensor.ready ||
-    (sensor.source==='usb' && !sensor.closed),warning:!!sensor.warning} : null;
+    (sensor.source==='usb' && !sensor.closed),warning:!!sensor.warning} : device?{blocked:true,warning:false}:null;
+  const stock=new Map(Easyco.channels(state,sensor?.source||'demo',deviceId).map(t=>[t.id,t.stock]));
   return json({...response,
-    products:products.filter(p=>sensor?.source!=='usb'||p.grams).map(({id,name,size,price,art,stock,category})=>({id,name,size,price,art,stock,category})),
+    products:device?.paused?[]:products.filter(p=>stock.has(p.id))
+      .map(({id,name,size,price,art,category})=>({id,name,size,price,art,stock:stock.get(id),category})),
     session:session ? {cart:session.cart,phase:session.phase,until:session.until,automatic} : null
   });
 }
@@ -156,6 +160,7 @@ const terminalActions = new Set(['start','take','return','review','back','issue'
 
 async function terminal(db,me,body) {
   const key = textField(body.key,36);
+  const device=body.device==null?null:textField(body.device,36);
   requireThat(/^[a-f0-9-]{36}$/.test(key),'Terminal no válido.');
   // Read back a recent, uncertain payment by its unguessable request ID. Never resubmit it.
   if (body.action==='recover') {
@@ -168,7 +173,7 @@ async function terminal(db,me,body) {
   }
   if (body.action!=='open') {
     requireThat(terminalActions.has(body.action),'Operación no disponible en el terminal.',403);
-    return command(db,me,body,key);
+    return command(db,me,{...body,device,data:{...body.data,device}},key);
   }
   const id = body.hotel == null
     ? (await directory(db,me)).hotels[0].id : textField(body.hotel,36);
@@ -178,9 +183,9 @@ async function terminal(db,me,body) {
   if (!state.pending && state.session?.terminal && state.session.until<=Date.now()) {
     await command(db,me,{action:'cancel',hotel:id,version:row.version,requestId:crypto.randomUUID()});
     const updated = await hotel(db,me,id);
-    return terminalView(updated,id,JSON.parse(updated.state),me,key);
+    return terminalView(updated,id,JSON.parse(updated.state),me,key,null,null,device);
   }
-  return terminalView(row,id,state,me,key);
+  return terminalView(row,id,state,me,key,null,null,device);
 }
 
 // Persist a reservation before contacting Stripe. All writers compare the nonce
@@ -201,7 +206,7 @@ async function reconcile(db,me,body) {
   requireThat(row.owner===me.id,'Solo el administrador puede comprobar la operación.',403);
   const job=JSON.parse(row.state).pending;
   requireThat(job && job.id===body.id,'Esta operación ya no está pendiente.',409);
-  return command(db,me,{hotel:id,version:row.version,action:job.action,requestId:job.requestId},job.key,job.id);
+  return command(db,me,{hotel:id,version:row.version,action:job.action,requestId:job.requestId,data:{device:job.device}},job.key,job.id);
 }
 
 async function command(db, me, body, key=null, resume=null) {
@@ -212,8 +217,8 @@ async function command(db, me, body, key=null, resume=null) {
     && data && typeof data==='object' && !Array.isArray(data), 'Solicitud no válida.');
   const row = await hotel(db,me,id);
   const sensing=['arm','weigh','seal'].includes(action);
-  requireThat(!(action==='save'||sensing) || row.owner===me.id,
-    'Solo el administrador puede editar el catálogo o conectar sensores.',403);
+  requireThat(!(['save','device','pauseDevice','checkDevice'].includes(action)||sensing) || row.owner===me.id,
+    'Solo el administrador puede gestionar el catálogo, las neveras y los sensores.',403);
   const conflict = 'El estado ha cambiado. Revisa la cesta actualizada.';
   requireThat(row.version===version, conflict,409);
   const previous = JSON.parse(row.state);
@@ -224,6 +229,7 @@ async function command(db, me, body, key=null, resume=null) {
   const state=structuredClone(previous);
   const now=Date.now();
   if (!resume && key && state.session) {
+    requireThat((state.session.device??null)===(body.device??null),'Otra nevera está en uso.',409);
     requireThat(state.session.terminal===key && state.session.actor===me.id, 'Terminal ocupado.',409);
     requireThat(action==='cancel' || state.session.until>now,'Sesión caducada.',409);
   }
@@ -257,6 +263,7 @@ async function command(db, me, body, key=null, resume=null) {
     const original=previous.session?.payment;
     const job=pending || {
       id:crypto.randomUUID(),actor:me.id,action,key,requestId,eventId,at:now,
+      device:action==='start'?(data.device??null):(previous.session?.device??null),
       mode:action==='start'?db.mode:(original?.mode||'local'),
       reference:original?.reference||null,amount:receipt?.amount||0,
       profile:action==='start'?(data.profile??'approved'):(original?.profile||'approved')
@@ -304,7 +311,7 @@ async function command(db, me, body, key=null, resume=null) {
   }
   const [updated] = await db.batch(statements);
   requireThat(updated.meta.changes===1, conflict,409);
-  if (key && !resume) return terminalView({...row,version:version+1},id,state,me,key,receipt,payment?.reason);
+  if (key && !resume) return terminalView({...row,version:version+1},id,state,me,key,receipt,payment?.reason,body.device??null);
   return json({version:version+1,state:staffState(state),receipt,
     payment:payment?{...payment,version:version+1,at:now,sale:receipt?.id??null}:null,
     event:{action:eventAction,at:now,version:version+1}});

@@ -297,3 +297,100 @@ test('USB requires configured channels, baseline, complete frames, valid stock a
   assert.equal((await act('cancel',13)).status,200);
   assert.equal((await admin.read(id)).state.products[0].stock,22);
 });
+
+const fridgeData=(name,stock=4)=>({name,location:'Vestíbulo',trays:[{id:1,unit:520,stock}]});
+
+test('Device registration respects hotel, privileges, name, allocation and maintenance',async t=>{
+  const {admin,id,op,hotels}=await setup(t);
+  const act=(type,v,data)=>admin.act(id,type,v,data);
+  await admin.manage('grant',{code:(await op.open()).me.id});
+  const data=fridgeData('Norte',20);
+  assert.equal((await op.act(id,'device',0,data)).status,403);
+  const first=(await act('device',0,data)).state.devices[0];
+  assert.equal((await act('device',1,fridgeData(' norte ',1))).status,422);
+  assert.equal((await act('device',1,fridgeData('Sur',3))).status,422);
+  assert.equal((await act('device',1,{...data,name:'Sur',trays:[...data.trays,...data.trays]})).status,422);
+  assert.equal((await act('device',1,{...data,name:'Sur',trays:[{id:1,unit:0,stock:1}]})).status,422);
+  const other=hotels[1].id;
+  assert.equal((await admin.act(other,'device',0,{...data,id:first.id})).status,422);
+  assert.equal((await admin.act(other,'start',0,{device:first.id})).status,422);
+  assert.equal((await admin.read(other)).state.devices,undefined);
+  assert.equal((await act('device',1,fridgeData('Sur',2))).status,200);
+  const product=(await admin.read(id)).state.products[0];
+  assert.equal((await act('save',2,{...product,stock:21})).status,422);
+  const pause={id:first.id,paused:true};
+  assert.equal((await op.act(id,'pauseDevice',2,pause)).status,403);
+  await act('pauseDevice',2,pause);
+  assert.equal((await act('start',3,{device:first.id})).status,422);
+  await act('start',3);
+  assert.equal((await act('take',4,{id:1})).status,422);
+  assert.equal((await act('device',4,{...data,id:first.id})).status,422);
+  await act('cancel',4);
+  const edited=await act('device',5,{...fridgeData('Lobby',12),id:first.id});
+  assert.equal(edited.state.devices[0].id,first.id);
+  assert.equal(edited.state.devices[0].paused,true);
+  await act('pauseDevice',6,{...pause,paused:false});
+  assert.equal((await act('start',7,{device:first.id})).status,200);
+});
+
+test('A dedicated terminal accepts only its fridge and uses its own weight and quantity',async t=>{
+  const {admin,id}=await setup(t);
+  const act=(type,v,data)=>admin.act(id,type,v,data);
+  await act('device',0,fridgeData('A',4));
+  const [a,b]=(await act('device',1,fridgeData('B',5))).state.devices;
+  const key=crypto.randomUUID();
+  const kiosk=(action,version,device=a.id)=>admin.send('terminal',{
+    hotel:id,device,key,action,version,requestId:crypto.randomUUID()
+  });
+  const result=await kiosk('start',2);
+  assert.equal(result.products.length,1);
+  assert.equal(result.products[0].stock,4);
+  assert.ok(result.session.automatic.blocked);
+  assert.ok((await kiosk('open',3,b.id)).busy);
+  assert.equal((await kiosk('take',3)).status,422);
+  assert.equal((await kiosk('cancel',3,b.id)).status,409);
+  const run=(await act('arm',3,{source:'usb'})).state.session.sensor.run;
+  const frame=(v,device,seq,g)=>act('weigh',v,{run,device,seq,grams:{1:g}});
+  assert.equal((await frame(4,b.id,1,2080)).status,422);
+  assert.equal((await frame(4,null,1,2080)).status,422);
+  await frame(4,a.id,1,2080);
+  await frame(5,a.id,2,1560);
+  await act('seal',6,{run});
+  await kiosk('review',7);
+  assert.equal((await kiosk('pay',8,b.id)).status,409);
+  const sale=await kiosk('pay',8);
+  assert.equal(sale.receipt.amount,250);
+  assert.equal(sale.receipt.device.name,'A');
+  assert.equal(sale.products[0].stock,3);
+  const {state}=await admin.read(id);
+  assert.equal(state.products[0].stock,21);
+  assert.equal(state.devices[0].trays[0].stock,3);
+  assert.equal(state.devices[1].trays[0].stock,5);
+  assert.equal(state.devices[0].usb.grams[1],1560);
+  assert.equal(state.devices[1].usb,undefined);
+  assert.equal((await kiosk('open',9,null)).products[0].stock,13);
+});
+
+test('Diagnostics work without payment and simulations cannot overwrite USB warnings',async t=>{
+  const {admin,id,op}=await setup(t);
+  const act=(type,v,data)=>admin.act(id,type,v,data);
+  const device=(await act('device',0,fridgeData('Sala'))).state.devices[0].id;
+  const data={id:device,device,seq:1,grams:{1:2000}};
+  await admin.manage('grant',{code:(await op.open()).me.id});
+  assert.equal((await op.act(id,'checkDevice',1,data)).status,403);
+  assert.equal((await act('checkDevice',1,{...data,device:'other'})).status,422);
+  assert.equal((await act('checkDevice',1,{...data,grams:{}})).status,422);
+  assert.ok((await act('checkDevice',1,data)).state.devices[0].usb.warning);
+  assert.deepEqual((await admin.read(id)).payments,[]);
+  await act('start',2,{device});
+  assert.equal((await act('checkDevice',3,data)).status,422);
+  const run=(await act('arm',3,{source:'demo'})).state.session.sensor.run;
+  await act('weigh',4,{device,run,seq:1,grams:{1:2080}});
+  const {state}=await act('cancel',5);
+  assert.ok(state.devices[0].usb.warning);
+  assert.equal(state.devices[0].demo.warning,'');
+  assert.equal(state.devices[0].trays[0].stock,4);
+  const checked=await act('checkDevice',6,{...data,seq:2,grams:{1:2082}});
+  assert.equal(checked.state.devices[0].usb.warning,'');
+  assert.equal(checked.state.devices[0].usb.diagnostic,true);
+});
