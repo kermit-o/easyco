@@ -1,4 +1,28 @@
-let deviceFocus=null;
+const sensorQuery=new URLSearchParams(location.hash.split('?')[1]||'');
+let deviceFocus=location.hash.startsWith('#sensores?')?sensorQuery.get('device'):null;
+const livePurchases=()=>Object.entries(store.checkouts||{}).filter(([,c])=>c.session||c.pending);
+const purchasesOpen=()=>livePurchases().length>0;
+const checkoutName=id=>esc(Easyco.fridge(store,id)?.name||'Terminal general');
+
+function focusCheckout() {
+  if(!store.checkouts) return;
+  if(deviceFocus && !Easyco.fridge(store,deviceFocus)) {
+    deviceFocus=null;
+    page='devices';
+  }
+  const checkout=store.checkouts[deviceFocus||'general'];
+  store.session=checkout?.session||null;
+  store.pending=checkout?.pending||null;
+}
+
+function checkoutSummary(c) {
+  if(c?.pending) return 'Pago pendiente';
+  if(!c?.session) return 'Disponible';
+  const items=Easyco.lines(store,c.session.cart);
+  const phase={shopping:'Compra',review:'Revisión',paused:'Incidencia'}[c.session.phase];
+  return phase+' · '+items.reduce((n,i)=>n+i.qty,0)+' uds. · '+money(Easyco.total(items));
+}
+
 function currentDevice() {
   const id=store.session?store.session.device:deviceFocus;
   return Easyco.fridge(store,id);
@@ -7,10 +31,13 @@ function deviceTerminal(id) {
   return '/terminal?hotel='+selected().id+(id?'&device='+id:'');
 }
 function deviceStatus(d) {
+  const checkout=store.checkouts?.[d.id];
+  if(checkout?.pending) return ['Pago pendiente','warning'];
+  if(checkout?.session?.phase==='paused') return ['Incidencia','warning'];
+  if(checkout?.session) return ['En uso','busy'];
   if(d.paused) return ['En pausa','paused'];
   if(d.usb?.warning) return ['Revisar peso','warning'];
   if(!d.trays.some(t=>t.stock)) return ['Sin stock','warning'];
-  if(store.session?.device===d.id) return ['En uso','busy'];
   if(!d.usb) return ['Sin datos USB','quiet'];
   return Date.now()-d.usb.at<60000?['Lectura reciente','recent']:['Sin lectura reciente','quiet'];
 }
@@ -19,12 +46,14 @@ function readingStamp(r) {
 }
 function deviceCard(d) {
   const [status,tone]=deviceStatus(d);
-  const own=manager(),active=store.session?.device===d.id;
+  const own=manager(),checkout=store.checkouts?.[d.id];
+  const active=checkout?.session||checkout?.pending;
   const total=d.trays.reduce((n,t)=>n+t.stock,0);
   const last=d.usb;
   return `<article class="cooler">
     <div class="spread"><div><h2>${esc(d.name)}</h2><small>${icon('pin',15)} ${esc(d.location)}</small></div>
       <span data-status="${d.id}" class="devicePill ${tone}">${status}</span></div>
+    ${active?`<div class="liveSummary">${checkoutSummary(checkout)}</div>`:''}
     <div class="trayList">${d.trays.map(t=>{
       const p=store.products.find(p=>p.id===t.id);
       return `<div class="row">${art(p.art)}
@@ -36,11 +65,13 @@ function deviceCard(d) {
     ${last?.warning?`<p class="scaleWarn">${esc(last.warning)}</p>`:''}
     ${d.demo?`<small>Simulación · ${readingStamp(d.demo)} ${esc(d.demo.warning)}</small>`:''}
     <div class="deviceActions">
-      ${own&&!store.session?button('checkDevice','Verificar USB','sensors','link',d.id):''}
-      ${own && !d.paused && (active||!store.session&&total)?button('deviceSensors',active?'Ver sesión':'Sensores','sensors','primary',d.id):''}
+      ${own&&!purchasesOpen()?button('checkDevice','Verificar USB','sensors','link',d.id):''}
+      ${checkout?.pending?button('go','Ver pagos','card','primary','payments'):
+        own && !d.paused && (active||total)?button('deviceSensors',active?'Ver sesión':'Sensores','sensors','primary',d.id):''}
+      ${own&&!d.paused?`<a href="/#sensores?hotel=${selected().id}&device=${d.id}" target="_blank" rel="noopener">Sensores en otra pestaña ↗</a>`:''}
       ${!d.paused?`<a href="${deviceTerminal(d.id)}" target="_blank" rel="noopener">${icon('terminal',17)} Terminal</a>`:''}
-      ${own?button('editDevice',store.session?'Detalles':'Configurar','edit','link',d.id):''}
-      ${own&&!store.session?button('pauseDevice',d.paused?'Reactivar':'Pausar','','link',d.id):''}
+      ${own?button('editDevice',purchasesOpen()?'Detalles':'Configurar','edit','link',d.id):''}
+      ${own&&!purchasesOpen()?button('pauseDevice',d.paused?'Reactivar':'Pausar','','link',d.id):''}
     </div>
   </article>`;
 }
@@ -50,7 +81,7 @@ function devicesView() {
   const issues=devices.filter(d=>deviceStatus(d)[1]==='warning').length;
   return `<article class="fleetHead">
     <div><h2>${esc(selected().name)}</h2>
-      <p>Una compra a la vez por hotel. Las lecturas USB y las simulaciones se muestran por separado.</p></div>
+      <p>Una compra por nevera. Para usar varios controladores USB, abre los sensores de cada nevera en una pestaña independiente.</p></div>
     ${button('refresh','Actualizar','','link')}</article>
     ${!devices.length?`<article class="fleetEmpty">
       <div class="coldCase" aria-hidden="true">${['water','juice','chocolate','coffee'].map(art).join('')}</div>
@@ -62,18 +93,19 @@ function devicesView() {
     `<div class="fleetStats">${[[devices.length,'Neveras'],[trays.length,'Bandejas'],
         [trays.reduce((n,t)=>n+t.stock,0),'Unidades asignadas'],[issues,'Con avisos']].map(([n,k])=>
         `<div><b>${n}</b><small>${k}</small></div>`).join('')}</div>
-      ${store.session?'<p>La configuración queda bloqueada hasta que termine la compra.</p>':''}
+      ${purchasesOpen()?`<p><b>${livePurchases().length} en curso</b> · La configuración se habilita cuando terminan todas las compras.</p>`:''}
+      ${store.checkouts?.general?.session||store.checkouts?.general?.pending?`<article class="spread fleetHead"><b>Terminal general · ${checkoutSummary(store.checkouts.general)}</b>${button('focusPurchase','Ver sesión','','link','general')}</article>`:''}
       <div class="fleetGrid">${devices.map(deviceCard).join('')}</div>`}`;
 }
 function editDevice(id) {
   const d=Easyco.fridge(store,id);
-  if(!d && store.session) return notify('Finaliza primero la compra.');
+  if(!d && purchasesOpen()) return notify('Finaliza primero la compra.');
   if(!store.products.length) return go('stock');
   const example=d?JSON.stringify({device:d.id,seq:1,
     grams:Object.fromEntries(d.trays.map(t=>[t.id,t.unit*t.stock]))}):'';
   show(d?'Configurar nevera':'Registrar nevera',`
     <form id="deviceForm" data-id="${id}">
-    <fieldset ${store.session?'disabled':''}>
+    <fieldset ${purchasesOpen()?'disabled':''}>
     <div class="deviceFields">
       <label>Nombre<input name="name" required maxlength="50" placeholder="Nevera 01" value="${esc(d?.name||'')}"></label>
       <label>Ubicación<input name="location" required maxlength="50" placeholder="Vestíbulo" value="${esc(d?.location||'')}"></label>
@@ -87,7 +119,7 @@ function editDevice(id) {
         <label>Unidades<input type="number" min="0" max="${max}" name="stock${p.id}" required value="${t?.stock??Math.min(1,max)}" ${t?'':'disabled'}></label>
         <label>Gramos<input type="number" min="1" max="10000" name="unit${p.id}" required value="${t?.unit||p.grams||''}" ${t?'':'disabled'}></label></div>`;
     }).join('')}</div>
-    ${store.session?'':'<button class="primary">Guardar nevera</button>'}</fieldset></form>
+    ${purchasesOpen()?'':'<button class="primary">Guardar nevera</button>'}</fieldset></form>
     ${d?`<p>Lectura inicial de ejemplo para este controlador USB</p><code class="frameExample">${esc(example)}</code>`:''}`);
 }
 async function saveDevice(form) {
@@ -106,7 +138,7 @@ document.addEventListener('change',e=>{
 
 // A maintenance read never authorizes payment or changes the book stock.
 async function checkUSB(id) {
-  if(waiting || sensorBusy() || !manager() || store.session) return;
+  if(waiting || sensorBusy() || !manager() || purchasesOpen()) return;
   if(!navigator.serial) return notify('Este navegador no ofrece acceso al puerto serie.');
   const hotel=selected().id, initial=version;
   let reader,port,timer,frame;

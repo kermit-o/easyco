@@ -229,11 +229,11 @@ const Easyco = (() => {
       case 'issue':
         assert(s?.phase === 'review', 'Revisa la cesta primero.');
         assert(typeof data.note === 'string' && data.note.trim() && data.note.length <= 240, 'Describe el problema.');
-        store.issues.push({id:store.issues.length+1, at:now, items:lines(store), note:data.note.trim(), open:true});
+        store.issues.push({id:store.issues.length+1, at:now, device:s.device??null, items:lines(store), note:data.note.trim(), open:true});
         s.phase = 'paused';
         break;
       case 'resolve': {
-        const issue = store.issues.find(i => i.id === data.id && i.open);
+        const issue = store.issues.find(i => i.id === data.id && i.open && (i.device??null)===(s?.device??null));
         assert(issue && s?.phase === 'paused', 'La incidencia ya no está abierta.');
         issue.open = false;
         if(s.sensor) {s.sensor.closed=false; s.sensor.at=0;}
@@ -242,7 +242,7 @@ const Easyco = (() => {
       }
       case 'cancel':
         assert(s, 'No hay sesión.');
-        store.issues.filter(i => i.open).forEach(i => {i.open=false; i.cancelled=true;});
+        store.issues.filter(i => i.open && (i.device??null)===(s.device??null)).forEach(i => {i.open=false; i.cancelled=true;});
         store.session = null;
         break;
       case 'pay': {

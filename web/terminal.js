@@ -190,7 +190,7 @@ async function sync(quiet=false) {
       result.receipt=match.receipt;
       pendingPayment=null;
     }
-    if(quiet && result.version===current?.version && !!result.pending===!!current?.pending && !result.receipt) return;
+    if(quiet && result.checkoutVersion===current?.checkoutVersion && !!result.busy===!!current?.busy && !!result.pending===!!current?.pending && !result.receipt) return;
     const ended=current?.session && !result.session && !result.receipt;
     if(ended) lang='es';
     accept(result);

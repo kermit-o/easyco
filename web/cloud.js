@@ -1,5 +1,6 @@
 // The file download uses the standalone simulator. HTTP always requires the API.
 const hosted = location.protocol !== 'file:';
+let historyDirty=false;
 let directory, version, records=[], gateway='local', activity=[], waiting=false, generation=0;
 const selected = () => directory.hotels[locationId];
 const manager = () => !hosted || selected().owner===directory.me.id;
@@ -31,6 +32,7 @@ function setSnapshot(hotel, result) {
   const initial = Easyco.seed(hotel.name,hotel.template,new Date(hotel.start));
   initial.sales.push(...result.sales);
   store = Object.assign(initial,result.state);
+  historyDirty=false;
   version=result.version;
   activity=result.activity;
   records=result.payments;
@@ -67,7 +69,7 @@ async function refresh() {
   const token=++generation;
   const hotel=selected();
   try {
-    const result=await request('state?hotel='+hotel.id+'&version='+version);
+    const result=await request('state?hotel='+hotel.id+(historyDirty?'':'&version='+version));
     if(token!==generation || modal.open || result.unchanged ||
       document.activeElement?.matches('input,select,textarea')) return;
     setSnapshot(hotel,result);
@@ -85,8 +87,9 @@ async function sendCommand(action,data) {
   let error;
   try {
     const result=await request('command',{
-      hotel:selected().id,action,data,version,requestId:crypto.randomUUID()
+      hotel:selected().id,device:deviceFocus,action,data,version,requestId:crypto.randomUUID()
     });
+    if(result.version!==version+1) historyDirty=true;
     version=result.version;
     activity=[result.event,...activity].slice(0,20);
     Object.assign(store,result.state);
@@ -178,17 +181,20 @@ function cardPicker() {
 function paymentsView() {
   const sums=records.reduce((a,p)=>({captured:a.captured+p.captured,released:a.released+p.released,
     declined:a.declined+Number(p.outcome==='declined')}),{captured:0,released:0,declined:0});
-  const pending=store.pending;
-  const status=pending?'Pendiente de comprobación':store.session?'Reserva activa de 30,00 €':'Sin reserva activa';
+  const active=livePurchases();
+  const pending=active.filter(([,c])=>c.pending).length;
+  const status=pending?pending+' por comprobar':active.length?active.length+' en curso':'Sin reserva activa';
   const info=gateway==='local'?'Las operaciones se procesan en Easyco sin contactar con un banco.':
     gateway==='stripe_test'?'Conexión de prueba con Stripe. Se utilizan tarjetas ficticias.':
     'Solo se admiten credenciales de prueba. No se puede iniciar una compra.';
   return `<article class="payment-top">
     <div class="spread"><h2>${gatewayNames[gateway]}</h2><span class="badge ${pending?'warn':''}">${status}</span></div>
-    <p>${pending?'La respuesta de la pasarela no está confirmada. La cesta queda bloqueada. El administrador puede comprobar la misma operación.':info}</p>
-    ${pending?(manager()?button('reconcile','Comprobar operación','card','primary',pending.id):''):
-      store.session?button('go','Ver sesión','demo','','demo'):
-      gateway!=='blocked'?button('start','Probar una tarjeta','card','primary'):''}
+    <p>${pending?'Solo se bloquea la cesta con el pago pendiente. Comprueba esa operación antes de continuar.':info}</p>
+    ${active.map(([id,c])=>`<div class="spread liveSummary"><div><b>${checkoutName(id)}</b>
+       <small>${checkoutSummary(c)}</small></div>
+       ${c.pending?(manager()?button('reconcile','Comprobar operación','card','primary',c.pending.id):''):
+        button('focusPurchase','Ver sesión','demo','link',id)}</div>`).join('')}
+    ${!active.length && gateway!=='blocked'?button('start','Probar una tarjeta','card','primary'):''}
     </article>
     <article class="table">
     <div class="spread"><h2>Últimos movimientos</h2>${button('refresh','Actualizar','','link')}</div>
@@ -198,7 +204,7 @@ function paymentsView() {
       <span>Rechazos <b>${sums.declined}</b></span>
       <small>Totales de los últimos ${records.length} movimientos</small></div>
     ${table(['Fecha','Operación','Referencia','Reserva inicial','Cobrado','Liberado','Recibo'],records.map(p=>`<tr>
-      <td>${short(p.at)} · ${time(p.at)}</td><td><span class="badge ${p.reason?'warn':''}">${outcomeNames[p.outcome]}</span>
+      <td>${short(p.at)} · ${time(p.at)}<small>${p.device?checkoutName(p.device):'—'}</small></td><td><span class="badge ${p.reason?'warn':''}">${outcomeNames[p.outcome]}</span>
       ${p.reason?'<small>'+esc(cardProfiles[p.reason]||'Reserva caducada')+'</small>':''}</td>
       <td><span title="${esc(p.reference)}">…${esc(p.reference.slice(-9))}</span><small>${gatewayNames[p.mode]}</small></td>
       <td>${money(p.held)}</td><td>${money(p.captured)}</td><td>${money(p.released)}</td>

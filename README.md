@@ -1,6 +1,19 @@
-# Easyco · 0.6
+# Easyco · 0.7
 
 Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un servidor, aislamiento por empresa, compras simuladas, control de existencias y gestión de incidencias. No procesa tarjetas ni abre cerraduras. Usa solo datos de prueba.
+
+## Compras simultáneas
+
+Cada nevera acepta una compra activa. El terminal general puede operar a la vez con las unidades sin asignar. Las reservas de 30 €, lecturas, incidencias, vencimientos y recibos se gestionan por separado. Los números de recibo se asignan por hotel. La configuración de inventario y los diagnósticos de mantenimiento requieren que no queden compras ni pagos pendientes en el hotel.
+
+### Probar dos neveras
+
+1. En **Neveras**, registra dos equipos en el mismo hotel. Puedes asignar agua a ambos repartiendo las unidades disponibles.
+2. En la tarjeta de cada equipo, abre **Sensores en otra pestaña**. Pulsa **Probar recorrido** en ambas pestañas y mantén abiertas las dos compras.
+3. Vuelve a **Neveras** para comparar las cestas. En **Pagos de prueba** verás una reserva por sesión. Cancela una y confirma la otra para verificar que solo se descuenta el stock de la compra confirmada.
+4. Si prefieres probar los terminales de cliente, abre el enlace **Terminal** de cada tarjeta e inicia allí las reservas. En su pestaña de sensores correspondiente, pulsa **Reproducir recorrido**. Cada cliente confirma su propia cesta. Para hardware USB, conserva una pestaña abierta por controlador.
+
+Si se interrumpe una respuesta de Stripe, **Comprobar operación** actúa sobre el pago seleccionado. Las demás neveras siguen disponibles. La prueba automatizada en [test/concurrent.test.mjs](test/concurrent.test.mjs) utiliza respuestas simuladas de Stripe. La identificación del hardware en tienda necesita validación física.
 
 ## Neveras por hotel
 
@@ -10,7 +23,7 @@ Piloto de comercio autónomo para hoteles. Incluye una interfaz en español, un 
 4. **Verificar USB** espera una muestra estable durante un máximo de 12 segundos y compara los pesos con las existencias sin abrir una compra. Funciona también durante una pausa de mantenimiento. El servidor guarda la hora de recepción de la última muestra. La etiqueta de lectura reciente dura un minuto. La última simulación se muestra aparte y no borra avisos del controlador.
 5. Pulsa **Pausar** para bloquear compras de esa nevera. Para reponer productos, actualiza primero el stock total del hotel en **Inventario** y después las cantidades de cada bandeja en **Configurar**. Cambiar las bandejas restablece las lecturas anteriores. Cambiar el nombre conserva el identificador del equipo y el nombre anterior en los recibos ya emitidos.
 
-El inventario total incluye las unidades de las neveras en pausa. El terminal general y el simulador general solo pueden vender unidades sin asignar. Una compra confirmada descuenta las unidades del hotel y de la nevera seleccionada en la misma operación. Cancelar conserva ambas cantidades. Cada hotel sigue admitiendo una sola compra activa. Durante una compra se bloquean los cambios de configuración. No hay supervisión USB en segundo plano.
+El inventario total incluye las unidades de las neveras en pausa. El terminal general y el simulador general solo pueden vender unidades sin asignar. Una compra confirmada descuenta las unidades del hotel y de la nevera seleccionada en la misma operación. Cancelar conserva ambas cantidades. Durante una compra se bloquean los cambios de configuración. No hay supervisión USB en segundo plano.
 
 ## Sensores de peso
 
@@ -35,7 +48,7 @@ Ejemplo del modo general sin nevera asignada para 22 aguas de 520 g y 8 sándwic
 
 El controlador debe estabilizar las medidas. El servidor admite una desviación de hasta el 10 % del peso de una unidad por bandeja. Si el peso es ambiguo, supera el stock o la cesta rebasa 30 €, se mantiene la última cesta válida y se bloquea la revisión. El pago requiere una lectura válida, el cierre del pesaje y la confirmación del cliente. El campo opcional `closed` indica el cierre de puerta. También puedes pulsar **Cerrar pesaje** dentro de los 15 segundos siguientes a una lectura válida. Si vuelves a abrir la cesta, reconecta el controlador y envía una nueva lectura. Antes de cancelar, devuelve los productos físicos.
 
-El prototipo utiliza la sesión del administrador para transmitir lecturas. Requiere un controlador que implemente este formato. No incluye firmware, reconocimiento visual, lectores autenticados individualmente ni identificación de productos colocados en otra bandeja. Solo admite un comprador por establecimiento. La conexión física queda pendiente de validación.
+El prototipo utiliza la sesión del administrador para transmitir lecturas. Requiere un controlador que implemente este formato. No incluye firmware, reconocimiento visual, lectores autenticados individualmente ni identificación de productos colocados en otra bandeja. Cada equipo atiende a un comprador a la vez. La conexión física queda pendiente de validación.
 
 ## Pagos de prueba
 
@@ -93,16 +106,16 @@ En el panel, selecciona el hotel y pulsa **Terminal** para abrir una pestaña in
 
 Elige español, francés, inglés o neerlandés en el encabezado. El nombre de cada producto nuevo se muestra tal como lo registró el comercio. Pulsa **Acercar tarjeta**, elige **Pago aprobado** y usa los controles de simulación para tomar y devolver productos, revisa la cesta y confirma. El recibo puede imprimirse. **Finalizar** vuelve al inicio y descarta el recibo de la pantalla. También se oculta automáticamente a los 35 segundos.
 
-Para ensayar una incidencia, elige **Solicitar revisión** y selecciona un motivo. La solicitud aparece en **Incidencias** del panel del hotel. El personal puede reabrir la cesta para corregirla o cancelar la sesión. La confirmación del pago de una cesta del terminal solo se acepta desde la sesión de compra. El terminal consulta los cambios cada cinco segundos durante la sesión activa. El panel puede tardar hasta su próxima actualización en mostrar la solicitud.
+Para ensayar una incidencia, elige **Solicitar revisión** y selecciona un motivo. La solicitud aparece en **Incidencias** del panel del hotel. El personal puede reabrir la cesta para corregirla o cancelar la sesión. La confirmación del pago de una cesta del terminal solo se acepta desde la sesión de compra. El terminal consulta los cambios cada dos segundos durante la sesión activa. El panel puede tardar hasta su próxima actualización en mostrar la solicitud.
 
-Cada hotel admite una compra activa. El cliente puede prolongar la sesión antes de que transcurran tres minutos sin operaciones. El plazo durante una incidencia es de diez minutos. Una sesión abandonada se libera al consultar de nuevo el terminal tras su vencimiento. Si se pierde la respuesta de un pago, la pantalla intenta recuperar el recibo una vez dentro de un minuto usando el identificador original, sin emitir otro cobro.
+Cada nevera admite una compra activa. El cliente puede prolongar la sesión antes de que transcurran tres minutos sin operaciones. El plazo durante una incidencia es de diez minutos. Una sesión abandonada se libera al consultar de nuevo el terminal tras su vencimiento. Si se pierde la respuesta de un pago, la pantalla intenta recuperar el recibo una vez dentro de un minuto usando el identificador original, sin emitir otro cobro.
 
 **Alcance de seguridad.** Es una demo privada para uso supervisado. La pantalla de cliente no contiene navegación de administración. La autenticación del sitio sigue siendo la de la cuenta abierta en el navegador. La pantalla completa no bloquea la navegación del dispositivo. Antes de dejar un terminal sin supervisión hacen falta una identidad dedicada con privilegios mínimos y un dispositivo administrado en modo quiosco.
 
 ## Recorrido
 
 1. **Mi empresa** permite cambiar el nombre, añadir establecimientos y gestionar operadores. Las dos primeras ubicaciones tienen ventas de ejemplo. Una ubicación nueva comienza sin productos ni ventas.
-2. En **Inventario**, añade productos con su precio, formato y stock. Para modificar el catálogo hay que terminar la sesión de compra.
+2. En **Inventario**, añade productos con su precio, formato y stock. Para modificar el catálogo hay que terminar todas las compras.
 3. En **Simular compra**, acerca la tarjeta de prueba. Usa + y − para simular retiradas y devoluciones. El límite es de 30 €. En el catálogo de Bruselas, un agua y un sándwich suman 9 € y liberan 21 €.
 4. En **Revisar compra**, confirma el pago simulado o solicita una revisión. Una incidencia bloquea el pago hasta que se reabra la cesta o se cancele la sesión.
 5. Comprueba el recibo, las existencias, las ventas y la actividad del establecimiento en **Mi empresa**.
@@ -124,7 +137,7 @@ En el despliegue privado, la identidad procede de la sesión verificada por la p
 
 - [web/store.js](web/store.js) contiene el modelo compartido. El servidor recalcula precios e importes en céntimos a partir del catálogo.
 - [web/cloud.js](web/cloud.js) sincroniza el panel activo aproximadamente cada 15 segundos. El directorio y los permisos se recargan al abrir el panel o actualizar Mi empresa. Una pantalla ya abierta puede mostrar datos anteriores hasta su próxima actualización.
-- [server/api.mjs](server/api.mjs) implementa la API. El servidor guarda catálogo, cesta e incidencias en un documento versionado por hotel. Las ventas simuladas se conservan como recibos en el registro de eventos.
+- [server/api.mjs](server/api.mjs) implementa la API. El servidor guarda catálogo, cestas e incidencias en un documento versionado por hotel. Las ventas simuladas se conservan como recibos en el registro de eventos.
 - [drizzle/0000_easyco.sql](drizzle/0000_easyco.sql) crea las tablas de cuentas, operadores, hoteles y eventos. Las migraciones posteriores deben añadirse en orden.
 - [scripts/build.mjs](scripts/build.mjs) empaqueta el Worker con sus recursos. En producción requiere el enlace D1 `DB` y una pasarela que garantice la identidad de las solicitudes. El manifiesto de la instalación privada se mantiene fuera de este repositorio público.
 - [scripts/sqlite.mjs](scripts/sqlite.mjs) reproduce localmente las operaciones de D1 con SQLite.
@@ -140,6 +153,10 @@ En el despliegue privado, la identidad procede de la sesión verificada por la p
 | POST /api/reconcile | Comprueba una operación pendiente como administrador del hotel |
 | POST /api/manage | Gestiona la empresa propia mediante rename, addHotel, grant y revoke |
 
+Envía `device` en la raíz de la solicitud para identificar la nevera o `null` para el terminal general. Los comandos de peso incluyen también el identificador en `data.device`. El mapa `state.checkouts` contiene las cestas por identificador de nevera y la clave `general`. Una sesión anterior a la actualización se convierte al leerla y se conserva en la siguiente escritura. La migración `0002_payment_device.sql` añade el identificador de equipo a los nuevos movimientos. Los anteriores se conservan sin atribución.
+
+Una escritura en otra nevera puede cambiar la versión del hotel sin invalidar la cesta seleccionada. El servidor reintenta guardar el cambio sobre las últimas existencias y reutiliza cualquier respuesta ya recibida de la pasarela. Un cambio en la misma cesta o en el catálogo obliga a actualizar la vista.
+
 La versión del hotel, el identificador de operación y la autorización del usuario se comprueban antes de aplicar cambios. Una escritura en conflicto devuelve 409 y requiere consultar de nuevo el estado. Una actualización y su evento se guardan en la misma transacción. No se repite automáticamente una operación de pago tras perder la conexión.
 
 ## Comprobaciones y alcance
@@ -151,4 +168,4 @@ npm run build
 
 Las pruebas usan bases temporales en memoria. Una de ellas fuerza un fallo al guardar un evento para comprobar la reversión de la transacción.
 
-Hay una sesión de compra simulada por hotel. El historial inicial de ejemplo se genera en el cliente y las ventas nuevas se almacenan en el servidor. El panel calcula los períodos según el calendario del dispositivo. Antes del uso en tienda se debe validar y autenticar el hardware y comprobar la identificación de compras simultáneas.
+El historial inicial de ejemplo se genera en el cliente y las ventas nuevas se almacenan en el servidor. El panel calcula los períodos según el calendario del dispositivo. Antes del uso en tienda se debe validar y autenticar el hardware y comprobar la identificación de compras simultáneas.

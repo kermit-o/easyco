@@ -106,24 +106,78 @@ async function hotel(db, me, id) {
   return {...row,mode:db.mode};
 }
 
+// Keep a version watermark even after a basket is closed. A stale command may
+// cross writes on other fridges, never a change on the same fridge or catalogue.
+function hotelState(row) {
+  const state=JSON.parse(row.state);
+  if(!state.checkouts) {
+    const {session,pending}=state;
+    state.checkouts={};
+    state.catalogVersion=row.version;
+    if(session || pending) {
+      const device=session?.device??pending?.device??null;
+      state.checkouts[device??'general']={session,pending,version:row.version};
+      for(const issue of state.issues) if(issue.open) issue.device=device;
+    }
+    delete state.session;
+    delete state.pending;
+  }
+  return state;
+}
+
+function activeCheckouts(state) {
+  return Object.entries(state.checkouts).filter(([,c])=>c.session||c.pending);
+}
+
+function selectCheckout(state,device) {
+  requireThat(device==null || Easyco.fridge(state,device),'Nevera no disponible.',422);
+  const c=state.checkouts[device??'general'];
+  state.session=c?.session??null;
+  state.pending=c?.pending;
+  return state;
+}
+
+function serializeCheckout(state,device,version,pending) {
+  const {session,checkouts,...shared}=state;
+  delete shared.pending;
+  return JSON.stringify({...shared,checkouts:{...checkouts,
+    [device??'general']:{version,session,pending}}});
+}
+
+function boundElsewhere(state,key,device) {
+  return activeCheckouts(state).some(([id,c])=>id!==(device??'general') &&
+    (c.session?.terminal===key || c.pending?.key===key));
+}
+
 async function snapshot(db, me, id, knownVersion) {
   const row = await hotel(db,me,id);
-  if (!JSON.parse(row.state).pending && String(row.version) === knownVersion) return json({unchanged:true});
+  const state=hotelState(row);
+  if (!activeCheckouts(state).some(([,c])=>c.pending) && String(row.version) === knownVersion) return json({unchanged:true});
   // Pin the history to the state version even when a new sale races this read.
   const [sales,activity,payments] = await db.batch([
     db.sql(`SELECT receipt FROM events WHERE hotel=? AND version<=? AND receipt IS NOT NULL
             AND occurred_at>=? ORDER BY version`,id,row.version,Date.now()-62*86400000),
     db.sql(`SELECT action,occurred_at AS at,version FROM events
             WHERE hotel=? AND version<=? ORDER BY version DESC LIMIT 20`,id,row.version),
-    db.sql(`SELECT version,occurred_at AS at,mode,reference,outcome,reason,held,captured,released,sale
+    db.sql(`SELECT version,occurred_at AS at,mode,reference,outcome,reason,held,captured,released,sale,device
             FROM payment_events WHERE hotel=? AND version<=? ORDER BY version DESC LIMIT 100`,id,row.version)
   ]);
-  return json({mode:db.mode,payments:payments.results,version:row.version,state:staffState(JSON.parse(row.state)),
+  return json({mode:db.mode,payments:payments.results,version:row.version,state:staffState(state),
     sales:sales.results.map(r=>JSON.parse(r.receipt)),activity:activity.results});
 }
 
 // A terminal key belongs to one browser tab. Never expose it in the staff snapshot.
-function staffState(state) {
+function staffState(state,focus) {
+  const active=activeCheckouts(state);
+  // Older staff clients only understood a single active purchase.
+  const key=focus===undefined && active.length===1 ? active[0][0] : focus??'general';
+  for(const [,checkout] of active) redactCheckout(checkout);
+  state.session=state.checkouts[key]?.session??null;
+  state.pending=state.checkouts[key]?.pending;
+  return state;
+}
+
+function redactCheckout(state) {
   if (state.pending) {
     const {id,action,at}=state.pending;
     state.pending={id,action,at};
@@ -141,6 +195,8 @@ function terminalView(row, id, state, me, key, receipt=null,reason=null,deviceId
   const device=Easyco.fridge(state,deviceId);
   requireThat(deviceId==null || device,'Nevera no disponible.',404);
   const response = {mode:session?.payment?.mode||row.mode,reason,hotel:id,name:device?row.name+' · '+device.name:row.name,version:row.version,now:Date.now(),receipt};
+  response.checkoutVersion=Math.max(state.catalogVersion,state.checkouts[deviceId??'general']?.version||0);
+  if (boundElsewhere(state,key,deviceId)) return json({...response,busy:true});
   if (state.pending) return json({...response,pending:true});
   if (session && (session.terminal!==key || session.actor!==me.id || (session.device??null)!==deviceId)) {
     return json({...response,busy:true});
@@ -169,7 +225,8 @@ async function terminal(db,me,body) {
     const event=await db.sql(`SELECT receipt FROM events WHERE hotel=? AND request_id=?
         AND actor=? AND action='pay' AND occurred_at>=?`,
       id,key+'.'+textField(body.requestId,64),me.id,Date.now()-60000).first();
-    return json({receipt:event ? JSON.parse(event.receipt) : null});
+    const receipt=event ? JSON.parse(event.receipt) : null;
+    return json({receipt:(receipt?.device?.id??null)===device?receipt:null});
   }
   if (body.action!=='open') {
     requireThat(terminalActions.has(body.action),'Operación no disponible en el terminal.',403);
@@ -178,25 +235,25 @@ async function terminal(db,me,body) {
   const id = body.hotel == null
     ? (await directory(db,me)).hotels[0].id : textField(body.hotel,36);
   const row = await hotel(db,me,id);
-  const state = JSON.parse(row.state);
+  const state = selectCheckout(hotelState(row),device);
   // Reclaim abandoned baskets on the next visit, with the same atomic version check.
   if (!state.pending && state.session?.terminal && state.session.until<=Date.now()) {
-    await command(db,me,{action:'cancel',hotel:id,version:row.version,requestId:crypto.randomUUID()});
+    await command(db,me,{action:'cancel',hotel:id,device,version:row.version,requestId:crypto.randomUUID()});
     const updated = await hotel(db,me,id);
-    return terminalView(updated,id,JSON.parse(updated.state),me,key,null,null,device);
+    return terminalView(updated,id,selectCheckout(hotelState(updated),device),me,key,null,null,device);
   }
   return terminalView(row,id,state,me,key,null,null,device);
 }
 
 // Persist a reservation before contacting Stripe. All writers compare the nonce
 // as well as the version, including writers that read before this reservation.
-async function reserve(db, me, row, id, state, job) {
+async function reserve(db, me, row, id, state, job,device) {
   const result=await db.sql(`UPDATE hotels AS h SET state=?,nonce=?
     WHERE id=? AND version=? AND nonce IS ? AND ${access}
     AND NOT EXISTS (SELECT 1 FROM events WHERE hotel=? AND request_id=?)`,
-    JSON.stringify({...state,pending:job}),job.id,id,row.version,row.nonce,
+    serializeCheckout(state,device,state.checkouts[device??'general']?.version??state.catalogVersion,job),job.id,id,row.version,row.nonce,
     me.id,me.id,id,job.eventId).run();
-  requireThat(result.meta.changes===1,'Otra operación está en curso.',409);
+  if(result.meta.changes!==1) throw new WriteConflict();
   row.nonce=job.id;
 }
 
@@ -204,12 +261,27 @@ async function reconcile(db,me,body) {
   const id=textField(body.hotel,36);
   const row=await hotel(db,me,id);
   requireThat(row.owner===me.id,'Solo el administrador puede comprobar la operación.',403);
-  const job=JSON.parse(row.state).pending;
+  const job=activeCheckouts(hotelState(row)).map(([,c])=>c.pending).find(p=>p?.id===body.id);
   requireThat(job && job.id===body.id,'Esta operación ya no está pendiente.',409);
-  return command(db,me,{hotel:id,version:row.version,action:job.action,requestId:job.requestId,data:{device:job.device}},job.key,job.id);
+  return command(db,me,{hotel:id,device:job.device??null,version:row.version,action:job.action,requestId:job.requestId,data:{device:job.device}},job.key,job.id);
 }
 
-async function command(db, me, body, key=null, resume=null) {
+class WriteConflict extends Error {}
+
+// D1 commits one versioned hotel document with its immutable events. Reapply a
+// conflicting write to fresh stock and receipt numbers. Never repeat a gateway
+// request in this loop, even if another device committed while Stripe replied.
+async function command(db,me,body,key=null,resume=null) {
+  const attempt={resume,payment:null,reconciling:!!resume};
+  for(let n=0;n<8;n++) {
+    try {return await applyCommand(db,me,body,key,attempt);}
+    catch(e) {if(!(e instanceof WriteConflict)) throw e;}
+  }
+  throw new Problem(409,'Hay operaciones simultáneas. Actualiza la cesta.');
+}
+
+async function applyCommand(db,me,body,key,attempt) {
+  const resume=attempt.resume;
   const {action,version,requestId,data={}} = body;
   const id = textField(body.hotel,36);
   requireThat(typeof requestId==='string' && /^[a-zA-Z0-9-]{8,64}$/.test(requestId)
@@ -220,10 +292,29 @@ async function command(db, me, body, key=null, resume=null) {
   requireThat(!(['save','device','pauseDevice','checkDevice'].includes(action)||sensing) || row.owner===me.id,
     'Solo el administrador puede gestionar el catálogo, las neveras y los sensores.',403);
   const conflict = 'El estado ha cambiado. Revisa la cesta actualizada.';
-  requireThat(row.version===version, conflict,409);
-  const previous = JSON.parse(row.state);
+  const raw=hotelState(row);
+  const active=activeCheckouts(raw);
+  const config=['save','device','pauseDevice','checkDevice'].includes(action);
+  const addressed=Object.hasOwn(body,'device') || action==='start' || Object.hasOwn(data,'device');
+  let device=Object.hasOwn(body,'device')?body.device:data.device??null;
+  if(attempt.payment) {
+    device=attempt.device;
+  } else if(config) {
+    requireThat(!active.length,'Finaliza las compras antes de modificar el establecimiento.',422);
+    device=null;
+  } else if(!addressed) {
+    requireThat(active.length<=1,'Selecciona una nevera.',409);
+    device=active[0]?.[0]??null;
+    if(device==='general') device=null;
+  }
+  if(action==='start') requireThat((data.device??device)===device,'Nevera incorrecta.');
+  const previous=selectCheckout(raw,device);
+  const current=raw.checkouts[device??'general'];
+  requireThat(version<=row.version && (version===row.version || (!config && (addressed||attempt.payment) &&
+    version>=Math.max(raw.catalogVersion,current?.version||0))),conflict,409);
+  if(key) requireThat(!boundElsewhere(raw,key,device),'Terminal ocupado.',409);
   const pending=previous.pending;
-  requireThat(resume ? row.owner===me.id && pending?.id===resume : !pending,
+  requireThat(resume ? (attempt.payment || row.owner===me.id) && pending?.id===resume : !pending,
     'Hay un pago pendiente de comprobación. Abre Pagos de prueba.',409);
   delete previous.pending;
   const state=structuredClone(previous);
@@ -243,7 +334,7 @@ async function command(db, me, body, key=null, resume=null) {
     if (key && action==='extend') {
       if (!state.session) throw new Error('No hay sesión.');
     } else {
-      Easyco.apply(state,action,data,now);
+      Easyco.apply(state,action,action==='start'?{...data,device}:data,now);
     }
     if (key && action==='start') Object.assign(state.session,{terminal:key,actor:pending?.actor||me.id});
     if (state.session?.terminal && !sensing) {
@@ -256,6 +347,7 @@ async function command(db, me, body, key=null, resume=null) {
   let receipt = sales[0] || null;
   let eventAction=action;
   const eventId = key ? key+'.'+requestId : requestId;
+  requireThat(!active.some(([,c])=>c.pending && c.pending.id!==resume && c.pending.eventId===eventId),conflict,409);
   let payment=null;
   requireThat(new TextEncoder().encode(JSON.stringify(state)).length<1498000,'Se alcanzó el límite del piloto.',413);
   if (['start','pay','cancel'].includes(action)) {
@@ -263,16 +355,21 @@ async function command(db, me, body, key=null, resume=null) {
     const original=previous.session?.payment;
     const job=pending || {
       id:crypto.randomUUID(),actor:me.id,action,key,requestId,eventId,at:now,
-      device:action==='start'?(data.device??null):(previous.session?.device??null),
+      device,
       mode:action==='start'?db.mode:(original?.mode||'local'),
       reference:original?.reference||null,amount:receipt?.amount||0,
       profile:action==='start'?(data.profile??'approved'):(original?.profile||'approved')
     };
     requireThat(Payments.validProfile(job.profile),'Tarjeta de prueba desconocida.');
     requireThat(job.mode!=='blocked','Configuración de pruebas no válida.',503);
-    if (job.mode==='stripe_test' && !pending) await reserve(db,me,row,id,previous,job);
+    if (job.mode==='stripe_test' && !pending) await reserve(db,me,row,id,previous,job,device);
     try {
-      payment=await Payments.execute({...job,retry:!!pending},db.secret,db.transport);
+      payment=attempt.payment || await Payments.execute({...job,retry:!!pending},db.secret,db.transport);
+      if(job.mode==='stripe_test') {
+        attempt.device=device;
+        attempt.resume=job.id;
+        attempt.payment=payment;
+      }
     } catch {
       throw new Problem(503,'Resultado sin confirmar. Comprueba la operación en Pagos de prueba.');
     }
@@ -293,28 +390,33 @@ async function command(db, me, body, key=null, resume=null) {
     }
   }
   const nonce = crypto.randomUUID();
+  const nextVersion=row.version+1;
+  if(config) state.catalogVersion=nextVersion;
+  const serialized=serializeCheckout(state,device,nextVersion);
   const statements=[
     db.sql(`UPDATE hotels AS h SET state=?,version=version+1,nonce=?
       WHERE id=? AND version=? AND nonce IS ? AND ${access}
       AND NOT EXISTS (SELECT 1 FROM events WHERE hotel=? AND request_id=?)`,
-      JSON.stringify(state),nonce,id,version,row.nonce,me.id,me.id,id,eventId),
+      serialized,nonce,id,row.version,row.nonce,me.id,me.id,id,eventId),
     db.sql(`INSERT INTO events(hotel,version,request_id,actor,action,occurred_at,receipt)
       SELECT id,version,?,?,?,?,? FROM hotels WHERE id=? AND nonce=?`,
       eventId,pending?.actor||me.id,eventAction,now,receipt ? JSON.stringify(receipt) : null,id,nonce)
   ];
   if(payment) {
     statements.push(db.sql(`INSERT INTO payment_events
-      (hotel,version,occurred_at,mode,reference,outcome,reason,held,captured,released,sale)
-      SELECT id,version,?,?,?,?,?,?,?,?,? FROM hotels WHERE id=? AND nonce=?`,
+      (hotel,version,occurred_at,mode,reference,outcome,reason,held,captured,released,sale,device)
+      SELECT id,version,?,?,?,?,?,?,?,?,?,? FROM hotels WHERE id=? AND nonce=?`,
       now,payment.mode,payment.reference,payment.outcome,payment.reason,payment.held,
-      payment.captured,payment.released,receipt?.id??null,id,nonce));
+      payment.captured,payment.released,receipt?.id??null,device,id,nonce));
   }
   const [updated] = await db.batch(statements);
-  requireThat(updated.meta.changes===1, conflict,409);
-  if (key && !resume) return terminalView({...row,version:version+1},id,state,me,key,receipt,payment?.reason,body.device??null);
-  return json({version:version+1,state:staffState(state),receipt,
-    payment:payment?{...payment,version:version+1,at:now,sale:receipt?.id??null}:null,
-    event:{action:eventAction,at:now,version:version+1}});
+  if(updated.meta.changes!==1) throw new WriteConflict();
+  const saved=JSON.parse(serialized);
+  if(key && !attempt.reconciling) return terminalView({...row,version:nextVersion},id,
+    selectCheckout(saved,device),me,key,receipt,payment?.reason,device);
+  return json({version:nextVersion,state:staffState(saved,device),receipt,
+    payment:payment?{...payment,device,version:nextVersion,at:now,sale:receipt?.id??null}:null,
+    event:{action:eventAction,at:now,version:nextVersion}});
 }
 
 export async function api(request, env) {

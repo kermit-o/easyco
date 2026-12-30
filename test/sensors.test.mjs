@@ -60,7 +60,7 @@ test('USB maintenance reads a split frame without a session and rejects other co
       async close(){closed++;}
     };
     const context={
-      id:device,navigator:{serial:{requestPort:async()=>port}},TextDecoder,Easyco,store,
+      URLSearchParams,location:{hash:''},id:device,navigator:{serial:{requestPort:async()=>port}},TextDecoder,Easyco,store,
       selected:()=>({id:'demo'}),manager:()=>true,sensorBusy:()=>false,document:{addEventListener(){}},
       page:'devices',version:1,directory:true,waiting:false,lock:v=>{locked=v;},
       setInterval(){},setTimeout,clearTimeout,notify(){},

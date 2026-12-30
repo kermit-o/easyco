@@ -269,3 +269,5 @@ dialog:has(#deviceForm){width:min(630px,96%)}
 .frameExample{display:block;color:var(--blue);user-select:all}
 @media(max-width:900px){.fleetGrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.fleetStats{grid-template-columns:repeat(2,1fr)}.trayRow{grid-template-columns:minmax(0,1fr) repeat(2,68px);gap:5px}.trayRow label{font-size:.8rem}.trayRow label:first-child{gap:5px}.deviceFields{grid-template-columns:minmax(0,1fr);gap:0}.deviceFields label{margin:6px 0}}
+.liveSummary{background:#f1f0ff;color:#4138bb;margin:14px 0;padding:12px 14px;border-radius:12px;font-size:.95rem;font-weight:600;flex-wrap:wrap}
+.liveSummary small{margin-top:3px;color:#504e72}

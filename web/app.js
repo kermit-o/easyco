@@ -69,11 +69,13 @@ const dateSelect = () => select('days',periods,days,'calendar','Período');
 const countOpen = () => store.issues.filter(i=>i.open).length;
 const empty = text => `<p class="empty">${text}</p>`;
 function render() {
+  if(hosted) focusCheckout();
   if(hosted && manager() && (store.session?.sensor||store.session?.device) && page==='demo' &&
     store.session.phase==='shopping' && !store.pending) page='sensors';
   if(page==='sensors' && store.session?.phase==='review' && !store.session.terminal) page='demo';
   const num = countOpen();
-  const heading = page==='home' ? 'Resumen general' : pages[page];
+  const heading = page==='home' ? 'Resumen general' : pages[page]+
+    (hosted && page==='demo' && deviceFocus?' · '+checkoutName(deviceFocus):'');
   const content = {home:overview,sales:salesView,stock:inventory,issues:issuesView,demo:simulator,sensors:sensorsView,devices:devicesView,company:companyView,payments:paymentsView};
   const nav = (id) => button('go',pages[id]+(id==='issues'&&num?`<b class="count">${num}</b>`:''),id,page===id?'active':'',id);
   $('#shell').innerHTML = `
@@ -92,7 +94,7 @@ function render() {
       ${page==='demo'?button('go','Ver panel','home','','home'):button('go',store.session?.terminal?'Ver sesión':store.session?'Continuar compra':'Simular compra','demo','primary','demo')}</div>
     </header>
     <main><div class="title"><h1>${heading}</h1>
-      ${['home','sales'].includes(page)?dateSelect():page==='devices'&&manager()&&store.devices?.length&&!store.session?button('editDevice','Registrar nevera','plus','primary'):page==='stock'&&manager()?button('new','Añadir producto','plus','primary'):''}
+      ${['home','sales'].includes(page)?dateSelect():page==='devices'&&manager()&&store.devices?.length&&!purchasesOpen()?button('editDevice','Registrar nevera','plus','primary'):page==='stock'&&manager()?button('new','Añadir producto','plus','primary'):''}
     </div>${content[page]()}</main></div>`;
   document.title=heading+' · Easyco';
 }
@@ -180,7 +182,7 @@ function order(items) {
 function issuesView() {
   return store.issues.slice().reverse().map(i=>`<article class="issue">
     <div class="spread"><h2>Incidencia #${i.id}</h2><span class="badge ${i.open?'warn':''}">${i.open?'Pendiente':i.cancelled?'Cancelada':'Revisada'}</span></div>
-    <p>${short(i.at)} · ${time(i.at)}</p><p><b>${esc(i.note)}</b></p>${order(i.items)}
+    <p>${hosted?checkoutName(i.device)+' · ':''}${short(i.at)} · ${time(i.at)}</p><p><b>${esc(i.note)}</b></p>${order(i.items)}
     ${i.open?button('resolve','Reabrir cesta para corregir','check','primary',i.id):''}</article>`).join('')||
     `<article>${empty('Sin incidencias. Las solicitudes de revisión del simulador aparecerán aquí.')}</article>`;
 }
@@ -189,9 +191,9 @@ function simulator() {
   if(store.pending) return '<article><h2>Operación pendiente</h2><p>Comprueba el estado antes de continuar.</p>'+button('go','Pagos de prueba','card','primary','payments')+'</article>';
   if (!store.products.length) return '<article>'+empty('El catálogo de este establecimiento está vacío.')+button('go','Ir al inventario','stock','primary','stock')+'</article>';
   const s=store.session;
+  const items=s?Easyco.lines(store):[];
   if((s?.sensor||s?.device) && s.phase==='shopping' && !s.terminal)
     return '<article><h2>Cesta automática</h2>'+order(items)+'<p>El administrador gestiona los sensores.</p></article>';
-  const items=s?Easyco.lines(store):[];
   const amount=Easyco.total(items);
   if(s?.terminal) return `<article class="issue"><h2>Compra en el terminal</h2>
     <p>La cesta se actualiza desde la pantalla del cliente. Solo el cliente puede confirmar el pago.</p>
@@ -234,7 +236,7 @@ function show(title,html) {
   modal.showModal();
 }
 function edit(id) {
-  if(store.session) return notify('Finaliza la sesión del simulador antes de editar el catálogo.');
+  if(hosted?purchasesOpen():store.session) return notify('Finaliza las compras antes de editar el catálogo.');
   const p=store.products.find(x=>x.id===id)||{name:'',size:'',price:0,stock:0};
   show(id?'Editar producto':'Nuevo producto',`<form id="product" data-id="${id}">
     <label>Nombre<input name="name" required maxlength="50" value="${esc(p.name)}"></label>
@@ -271,6 +273,7 @@ document.addEventListener('click',async e=>{
     case 'checkDevice': return checkUSB(id);
     case 'editDevice': editDevice(id); break;
     case 'pauseDevice': await commit('pauseDevice',{id,paused:!Easyco.fridge(store,id).paused}); break;
+    case 'focusPurchase': deviceFocus=id==='general'?null:id; go('demo'); break;
     case 'deviceSensors': deviceFocus=id; go('sensors'); break;
     case 'demoRun': case 'demoArm': case 'scaleChange': case 'usbArm': case 'seal':
       return sensorAction(action,id);
@@ -281,7 +284,10 @@ document.addEventListener('click',async e=>{
     case 'confirmRevoke': await manageCompany('revoke',{code:id}); break;
     case 'menu': document.body.classList.toggle('open'); break;
     case 'close': modal.close(); break;
-    case 'go': if(id==='sensors') deviceFocus=null; go(id); break;
+    case 'go':
+      if(id==='sensors'||(id==='demo'&&btn.closest('nav'))) deviceFocus=null;
+      go(id);
+      break;
     case 'help': show('Guía rápida',`<p>Selecciona un hotel y pulsa <b>Simular compra</b>. Acerca la tarjeta de prueba y usa + y − para simular los sensores.</p>
       <p>Revisa la cesta. Al confirmar, verás el recibo y se actualizarán las ventas y las existencias. Si solicitas una revisión, abre Incidencias para reactivar la cesta.</p>
       <p>Los hoteles y las ventas iniciales son ficticios. ${hosted?'Las operaciones se guardan en el servidor. Puedes crear un establecimiento sin ventas de ejemplo en Mi empresa.':'Los cambios se guardan en este navegador.'} Los porcentajes comparan el período elegido con el anterior de igual duración.</p>
@@ -293,11 +299,15 @@ document.addEventListener('click',async e=>{
     case 'cancel': show('¿Cancelar la sesión?',`<p>Se devolverán todos los artículos y se liberarán los 30 € simulados.</p>${button('confirmCancel','Sí, cancelar sesión','','primary')}`); break;
     case 'confirmCancel': if(await commit('cancel')) notify('Sesión cancelada. Se han liberado 30,00 €.'); break;
     case 'report': show('Solicitar revisión',`<form id="report"><label>¿Qué error has detectado?<textarea name="note" required maxlength="240" rows="4"></textarea></label><button class="primary">Enviar y pausar el cobro</button></form>`); break;
-    case 'resolve': if(await commit('resolve',{id:+id})) go('demo'); break;
+    case 'resolve':
+      if(hosted) deviceFocus=store.issues.find(i=>i.id===+id)?.device??null;
+      if(await commit('resolve',{id:+id})) go('demo');
+      break;
     case 'pay': if(await commit('pay')) receipt(store.sales.at(-1)); break;
     case 'reconcile': await reconcilePayment(id); break;
     case 'authorize':
-      if(await commit('start',{profile:id,device:page==='sensors'?currentDevice()?.id:null})) go(page==='sensors'?'sensors':'demo');
+      if(page!=='sensors') deviceFocus=null;
+      if(await commit('start',{profile:id,device:deviceFocus})) go(page==='sensors'?'sensors':'demo');
       break;
     case 'start':
       if(hosted) cardPicker();
@@ -341,8 +351,8 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open');});
 if (hosted) {
-  openHotel(null,location.hash==='#neveras'?'devices':location.hash==='#sensores'?'sensors':'home');
-  setInterval(()=>{if(page==='sensors' && !sensorBusy()) refresh();},3000);
+  openHotel(sensorQuery.get('hotel'),location.hash==='#neveras'?'devices':location.hash.startsWith('#sensores')?'sensors':'home');
+  setInterval(()=>{if(['devices','payments'].includes(page)||page==='sensors' && !sensorBusy()) refresh();},3000);
   setInterval(refresh,15000);
   document.addEventListener('visibilitychange',refresh);
 } else {
