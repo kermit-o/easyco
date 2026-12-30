@@ -66,7 +66,7 @@ test('Local declines never reserve stock and cannot become sales',async t=>{
   assert.equal((await act('start',2,{profile:'custom'})).status,400);
 });
 
-test('Stripe request contract uses a fixed test method, manual hold and exact final capture',async t=>{
+test('Stripe uses a manual hold and one partial capture without multicapture parameters',async t=>{
   const {act,basket,calls,read}=await shop(t,(req,i)=>json(i===1?intent:captured));
   await basket();
   const result=await act('pay',4,{amount:100,reference:'pi_other'});
@@ -79,7 +79,7 @@ test('Stripe request contract uses a fixed test method, manual hold and exact fi
   assert.equal(calls[0].fields.get('currency'),'eur');
   assert.equal(calls[1].url,calls[0].url+'/pi_fixture/capture');
   assert.equal(calls[1].fields.get('amount_to_capture'),'900');
-  assert.equal(calls[1].fields.get('final_capture'),'true');
+  assert.equal(calls[1].fields.has('final_capture'),false);
   assert.notEqual(calls[1].headers['Idempotency-Key'],calls[0].headers['Idempotency-Key']);
   assert.ok(!JSON.stringify(await read()).includes(testKey));
 });

@@ -35,7 +35,8 @@ async function stripeTest(job, secret, transport) {
   const fields = start ? {
     amount:'3000', currency:'eur', confirm:'true', capture_method:'manual',
     'payment_method_types[]':'card',payment_method:testMethods.get(job.profile)
-  } : capture ? {amount_to_capture:String(job.amount),final_capture:'true'} : {};
+  // Standard single capture releases the rest. final_capture requires multicapture.
+  } : capture ? {amount_to_capture:String(job.amount)} : {};
 
   async function send(url, write) {
     const headers = {Authorization:'Bearer '+secret,'Stripe-Version':'2024-06-20'};
@@ -44,7 +45,7 @@ async function stripeTest(job, secret, transport) {
       headers['Content-Type']='application/x-www-form-urlencoded';
     }
     const response = await transport(url,{
-      method:write?'POST':'GET',headers,redirect:'error',signal:AbortSignal.timeout(4500),
+      method:write?'POST':'GET',headers,redirect:'error',signal:AbortSignal.timeout(write ? 9000 : 4500),
       body:write ? new URLSearchParams(fields).toString() : undefined
     });
     const data = await response.json();
